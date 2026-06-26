@@ -1,0 +1,2016 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Drop Rush</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<style>
+/* ============================================================
+   DROP RUSH — Underwater Jar Drop (prototype)
+   All chrome is DOM/CSS; gameplay board is <canvas>.
+   ============================================================ */
+:root{
+  --ocean-1:#062a4a;
+  --ocean-2:#0a3d63;
+  --ocean-3:#0e5a86;
+  --cyan:#22d3ee;
+  --teal:#0ea5b7;
+  --gold-1:#ffd95e;
+  --gold-2:#f5a623;
+  --gold-glow:#ffe27a;
+  --txt:#eaf7ff;
+  --txt-dim:#a9c8db;
+  --good:#34d399;
+  --bad:#f87171;
+  --shadow:0 6px 18px rgba(0,0,0,.34);
+
+  /* ===== DESIGN SYSTEM ===== */
+  /* spacing — 8px base (4 = half-step for intra-component only) */
+  --sp-0:4px; --sp-1:8px; --sp-2:12px; --sp-3:16px; --sp-4:24px;
+  /* radius — one scale */
+  --r-sm:10px; --r-md:14px; --r-lg:20px; --r-pill:999px;
+  /* one reusable calm panel */
+  --panel-bg:rgba(8,28,50,.72);
+  --panel-bg-2:rgba(10,34,58,.82);
+  --panel-border:rgba(120,200,255,.14);
+  /* type scale (4 + 1 micro) */
+  --t-xl:20px; --t-lg:15px; --t-md:13px; --t-sm:11px; --t-xs:9px;
+
+  /* legacy aliases kept so untouched rules still resolve to the new calm tokens */
+  --panel:var(--panel-bg);
+  --panel-2:var(--panel-bg-2);
+  --border:var(--panel-border);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+html,body{margin:0;height:100%;}
+body{
+  font-family:'Poppins',system-ui,sans-serif;
+  background:#02101e;
+  color:var(--txt);
+  display:flex;align-items:center;justify-content:center;
+  min-height:100vh;
+  overflow:hidden;
+  user-select:none;
+  -webkit-font-smoothing:antialiased;
+  -moz-osx-font-smoothing:grayscale;
+  text-rendering:optimizeLegibility;
+}
+/* ---------- Phone frame ---------- */
+#phone{
+  position:relative;
+  width:100%;
+  max-width:480px;
+  height:100vh;
+  max-height:920px;
+  aspect-ratio:9/16;
+  background:linear-gradient(180deg,var(--ocean-3) 0%,var(--ocean-2) 45%,var(--ocean-1) 100%);
+  overflow:hidden;
+  box-shadow:0 0 0 2px rgba(255,255,255,.04), 0 30px 80px rgba(0,0,0,.6);
+  border-radius:26px;
+  display:flex;flex-direction:column;
+}
+@media(max-width:500px){#phone{border-radius:0;max-height:none;}}
+
+/* light rays overlay */
+#phone::before{
+  content:"";position:absolute;inset:0;pointer-events:none;z-index:1;
+  background:
+    linear-gradient(115deg,rgba(140,225,255,.10) 0%,transparent 22%),
+    linear-gradient(75deg,rgba(140,225,255,.07) 5%,transparent 30%);
+  mix-blend-mode:screen;
+}
+
+/* ---------- Screen system ---------- */
+.screen{position:absolute;inset:0;z-index:5;display:none;flex-direction:column;}
+.screen.active{display:flex;}
+.screen-scroll{flex:1;overflow-y:auto;padding:var(--sp-3) var(--sp-3) 90px;}
+.screen-scroll::-webkit-scrollbar{width:0;}
+
+/* ---------- Generic UI ---------- */
+.btn{
+  border:none;cursor:pointer;font-family:inherit;font-weight:700;color:#06283d;
+  background:linear-gradient(180deg,var(--gold-glow),var(--gold-2));
+  border-radius:var(--r-md);padding:var(--sp-2) var(--sp-3);font-size:var(--t-lg);
+  box-shadow:0 4px 0 #b9760f, 0 6px 14px rgba(0,0,0,.32);
+  position:relative;transition:transform .06s, box-shadow .06s;
+}
+.btn:active{transform:translateY(3px);box-shadow:0 1px 0 #b9760f,0 4px 10px rgba(0,0,0,.35);}
+.btn.cyan{background:linear-gradient(180deg,#7ff0ff,#1fb6cf);color:#04303d;box-shadow:0 4px 0 #0a6d80,0 6px 14px rgba(0,0,0,.3);}
+.btn.cyan:active{box-shadow:0 1px 0 #0a6d80;}
+.btn.ghost{background:rgba(255,255,255,.07);color:var(--txt);box-shadow:none;border:1px solid var(--panel-border);}
+.btn.ghost:active{transform:translateY(2px);}
+.btn.sm{padding:var(--sp-1) var(--sp-2);font-size:var(--t-md);border-radius:var(--r-sm);}
+.btn:disabled{filter:grayscale(.6) brightness(.7);cursor:not-allowed;}
+
+/* ONE reusable panel style — used by every card/tile/rail/panel */
+.panel,.card{background:var(--panel-bg);border:1px solid var(--panel-border);border-radius:var(--r-md);
+  padding:var(--sp-3);box-shadow:var(--shadow);}
+.panel--slim{padding:var(--sp-1);box-shadow:0 3px 9px rgba(0,0,0,.28);}
+/* small colored icon chip (the only color allowed on calm panels) */
+.chip{width:24px;height:24px;border-radius:var(--r-sm);display:flex;align-items:center;justify-content:center;
+  font-size:14px;flex:0 0 auto;box-shadow:inset 0 -2px 4px rgba(0,0,0,.22);}
+
+.pill{display:inline-flex;align-items:center;gap:var(--sp-1);background:var(--panel-bg-2);border:1px solid var(--panel-border);
+  border-radius:var(--r-pill);padding:var(--sp-0) var(--sp-2);font-weight:600;font-size:var(--t-md);}
+.badge{position:absolute;top:-6px;right:-6px;background:var(--bad);color:#fff;border-radius:var(--r-pill);
+  min-width:18px;height:18px;font-size:var(--t-sm);font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 4px;}
+h1,h2,h3{margin:0 0 var(--sp-1);font-weight:800;letter-spacing:.3px;}
+.muted{color:var(--txt-dim);font-size:12px;}
+.row{display:flex;align-items:center;gap:8px;}
+.between{justify-content:space-between;}
+.center{justify-content:center;}
+.glow-gold{text-shadow:0 0 12px rgba(255,217,94,.8);color:var(--gold-1);}
+
+/* ---------- Screen header (sub-screens) ---------- */
+.sub-header{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-3) var(--sp-3) var(--sp-0);z-index:6;}
+.sub-header h2{margin:0;font-size:var(--t-xl);}
+.back-btn{background:var(--panel-bg-2);border:1px solid var(--panel-border);color:var(--txt);
+  width:38px;height:38px;border-radius:var(--r-md);font-size:var(--t-xl);cursor:pointer;display:flex;align-items:center;justify-content:center;}
+.back-btn:active{transform:scale(.92);}
+
+/* =======================================================
+   PLAY SCREEN LAYOUT
+   ======================================================= */
+#play{display:none;}
+#play.active{display:flex;}
+
+/* Top HUD — compact, evenly spaced, calm */
+#hud{position:relative;z-index:8;padding:var(--sp-1) var(--sp-1) var(--sp-0);display:flex;flex-direction:column;gap:var(--sp-1);}
+.hud-row{display:flex;align-items:center;gap:var(--sp-1);}
+.avatar{width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,#27e0ff,#1565c0);
+  display:flex;align-items:center;justify-content:center;font-weight:800;font-size:var(--t-lg);border:2px solid rgba(255,255,255,.45);flex:0 0 auto;}
+.user-meta{display:flex;flex-direction:column;line-height:1.05;min-width:0;}
+.user-meta .name{font-weight:700;font-size:var(--t-md);white-space:nowrap;}
+.lv-badge{font-size:var(--t-xs);background:var(--gold-2);color:#3a2400;border-radius:var(--r-sm);padding:1px 5px;font-weight:800;display:inline-block;margin-top:2px;}
+.xpbar{height:4px;width:66px;background:rgba(0,0,0,.4);border-radius:var(--r-pill);overflow:hidden;margin-top:3px;}
+.xpbar > i{display:block;height:100%;background:linear-gradient(90deg,#7ff0ff,#22d3ee);}
+/* compact stacked, outlined game logo (top-right) */
+.logo{margin-left:auto;display:flex;flex-direction:column;align-items:center;line-height:.82;
+  transform:rotate(-4deg);filter:drop-shadow(0 2px 3px rgba(0,0,0,.45));
+  animation:logoWobble 5s ease-in-out infinite;}
+.logo span{font-weight:800;-webkit-text-stroke:2.2px #06314f;paint-order:stroke fill;letter-spacing:.5px;}
+.logo .l-top{font-size:17px;color:#eaf7ff;}
+.logo .l-bot{font-size:23px;letter-spacing:2px;
+  background:linear-gradient(180deg,#ffe27a 35%,#f5a623);-webkit-background-clip:text;background-clip:text;
+  -webkit-text-fill-color:transparent;}
+@keyframes logoWobble{0%,100%{transform:rotate(-4deg);}50%{transform:rotate(-1deg) scale(1.03);}}
+.icon-btn{position:relative;width:32px;height:32px;border-radius:var(--r-sm);background:var(--panel-bg-2);border:1px solid var(--panel-border);
+  color:var(--txt);font-size:var(--t-lg);display:flex;align-items:center;justify-content:center;cursor:pointer;flex:0 0 auto;}
+.icon-btn:active{transform:scale(.9);}
+.hud-pill{cursor:pointer;padding:var(--sp-0) var(--sp-1) var(--sp-0) var(--sp-0);gap:var(--sp-1);font-size:var(--t-lg);height:32px;}
+.hud-pill b{font-weight:800;letter-spacing:.2px;}
+.hud-pill .pic{width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-size:var(--t-md);flex:0 0 auto;box-shadow:inset 0 -2px 4px rgba(0,0,0,.25);}
+.coin-pill .pic{background:radial-gradient(circle at 35% 28%,#fff3c4,#e8a417);}
+.point-pill .pic{background:radial-gradient(circle at 35% 28%,#ffd8f4,#a855f7);}
+.hud-pill .plus{background:linear-gradient(180deg,#4ade80,#16a34a);color:#04321f;border-radius:50%;width:18px;height:18px;display:flex;
+  align-items:center;justify-content:center;font-weight:800;font-size:var(--t-lg);margin-left:1px;box-shadow:0 1px 2px rgba(0,0,0,.3);}
+
+/* Game stage */
+#stage{position:relative;flex:1;min-height:0;display:flex;}
+/* shared calm panel surface for every rail/menu tile (one style, one radius) */
+.rail-btn,#comboBox,.side-act,.mini-card{background:var(--panel-bg);border:1px solid var(--panel-border);
+  border-radius:var(--r-md);box-shadow:0 3px 9px rgba(0,0,0,.28);}
+.side-act,.mini-card{padding:var(--sp-1);}
+#comboBox{padding:var(--sp-1) var(--sp-0);}
+/* left event rail — slim column, even gaps, calm tiles */
+#sideRail{position:absolute;left:var(--sp-1);top:var(--sp-1);bottom:var(--sp-1);z-index:7;
+  display:flex;flex-direction:column;gap:var(--sp-1);width:56px;}
+.rail-btn{cursor:pointer;position:relative;color:var(--txt);
+  display:flex;flex-direction:column;align-items:center;gap:3px;line-height:1;padding:var(--sp-1) var(--sp-0);}
+.rail-btn:active{transform:scale(.94);}
+.rail-btn .ic{font-size:18px;line-height:1;}
+.rail-btn .lbl{font-size:var(--t-xs);font-weight:700;letter-spacing:.2px;}
+.rail-btn .cd{color:var(--gold-1);font-weight:700;font-size:var(--t-xs);line-height:1;white-space:nowrap;
+  background:rgba(0,0,0,.34);border-radius:var(--r-sm);padding:2px 5px;margin-top:1px;}
+
+/* combo meter — a normal rail tile sharing the rail gap (no floating) */
+#comboBox{text-align:center;transform-origin:center;}
+#comboBox .mult{font-weight:800;font-size:var(--t-xl);color:var(--gold-1);text-shadow:0 0 8px rgba(255,210,90,.7);line-height:1;}
+.combo-track{display:flex;flex-direction:column-reverse;gap:3px;margin:var(--sp-0) auto;width:14px;}
+.combo-seg{height:8px;border-radius:3px;background:rgba(255,255,255,.12);transition:background .2s;}
+.combo-seg.on{background:linear-gradient(180deg,#9affd0,#22d3ee);box-shadow:0 0 6px rgba(80,240,200,.7);}
+#comboBox .hit{font-size:var(--t-xs);color:var(--txt-dim);}
+
+/* right menu rail — slim column matching the left rail */
+#rightPanel{position:absolute;right:var(--sp-1);top:var(--sp-1);bottom:var(--sp-1);z-index:7;width:116px;
+  display:flex;flex-direction:column;gap:var(--sp-1);overflow-y:auto;}
+#rightPanel::-webkit-scrollbar{width:0;}
+.mini-card{font-size:var(--t-sm);}
+.mini-card .big{font-weight:800;font-size:var(--t-lg);}
+/* promo banner — deepened gradient + readable text */
+.promo{background:linear-gradient(135deg,#d8551f,#b32a5e);border:1px solid rgba(255,255,255,.14);color:#fff;
+  font-weight:800;font-size:var(--t-sm);border-radius:var(--r-md);padding:var(--sp-1);text-align:center;line-height:1.25;
+  text-shadow:0 1px 2px rgba(0,0,0,.55);box-shadow:var(--shadow);cursor:pointer;}
+/* menu buttons — calm panel + small colored icon chip (color lives only in the chip) */
+.side-act{display:flex;align-items:center;gap:var(--sp-1);cursor:pointer;position:relative;
+  font-size:var(--t-sm);font-weight:700;color:var(--txt);transition:transform .08s, background .15s;}
+.side-act:active{transform:translateY(1px) scale(.99);}
+.side-act .ic{font-size:14px;width:24px;height:24px;border-radius:var(--r-sm);display:flex;align-items:center;
+  justify-content:center;flex:0 0 auto;box-shadow:inset 0 -2px 4px rgba(0,0,0,.22);}
+.side-act .lbl{line-height:1.1;}
+.sa-shop .ic{background:linear-gradient(180deg,#b069f7,#7c3aed);}
+.sa-lb .ic{background:linear-gradient(180deg,#46a0ff,#2563eb);}
+.sa-daily .ic{background:linear-gradient(180deg,#3ddc9a,#10b981);}
+.sa-missions .ic{background:linear-gradient(180deg,#fb9a44,#f97316);}
+.sa-spin .ic{background:linear-gradient(180deg,#f876bb,#db2777);}
+.sa-free .ic{background:linear-gradient(180deg,#3a566f,#22384e);}
+.tag-ad{background:var(--gold-1);color:#3a2400;font-size:var(--t-xs);font-weight:800;border-radius:var(--r-sm);padding:1px 4px;margin-left:auto;}
+.daily-strip{display:flex;gap:var(--sp-1);flex-wrap:wrap;margin-top:var(--sp-1);}
+.day-tile{flex:1 0 28%;background:rgba(0,0,0,.28);border:1px solid var(--panel-border);border-radius:var(--r-sm);
+  text-align:center;padding:var(--sp-1) 2px;font-size:var(--t-xs);display:flex;flex-direction:column;align-items:center;gap:2px;line-height:1.1;}
+.day-tile.today{border-color:var(--gold-1);box-shadow:0 0 8px rgba(255,210,90,.45);}
+.day-tile.claimed{opacity:.55;}
+.day-tile .c{color:var(--gold-1);font-weight:700;font-size:var(--t-sm);}
+.lb-prev .lrow{display:flex;align-items:center;gap:var(--sp-0);font-size:var(--t-sm);padding:2px 0;line-height:1.1;}
+.lb-prev .lrk{flex:0 0 14px;text-align:center;}
+.lb-prev .lnm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.lb-prev .lsc{flex:0 0 auto;font-weight:800;color:var(--gold-1);}
+.lb-prev .lrow.me{background:linear-gradient(90deg,rgba(255,217,94,.16),transparent);border-radius:var(--r-sm);padding:2px 4px;margin-top:2px;}
+.lb-prev .lrow.me .lnm{color:var(--gold-1);font-weight:700;}
+
+/* Canvas — 8px gutters to both rails (rail 8+56+8 = 72 / panel 8+116+8 = 132) */
+#board{position:absolute;left:72px;right:132px;top:0;bottom:0;z-index:6;}
+#boardCanvas{width:100%;height:100%;display:block;touch-action:none;}
+/* TAP TO DROP badge (styled, anchored, bobbing) */
+#tapHint{position:absolute;left:50%;top:40%;transform:translateX(-50%);z-index:7;pointer-events:none;
+  display:flex;flex-direction:column;align-items:center;gap:1px;transition:opacity .25s;
+  animation:tapBob 1.4s ease-in-out infinite;}
+#tapHint.hidden{opacity:0;}
+#tapHint span{background:linear-gradient(180deg,#7ff0ff,#1fb6cf);color:#04303d;font-weight:800;font-size:var(--t-sm);
+  letter-spacing:.5px;padding:5px var(--sp-2);border-radius:var(--r-pill);white-space:nowrap;
+  box-shadow:0 3px 10px rgba(0,0,0,.45), inset 0 0 0 2px rgba(255,255,255,.3);}
+#tapHint i{color:#9af1ff;font-style:normal;font-size:13px;line-height:1;text-shadow:0 0 8px rgba(120,240,255,.9);}
+@keyframes tapBob{0%,100%{transform:translateX(-50%) translateY(0);}50%{transform:translateX(-50%) translateY(5px);}}
+/* full-frame animated scene canvas + background bubbles (behind ALL chrome, edge-to-edge) */
+#fxCanvas{position:absolute;inset:0;z-index:0;pointer-events:none;display:block;}
+#globalBubbles{position:absolute;inset:0;z-index:0;overflow:hidden;pointer-events:none;}
+
+/* Bottom action bar — even spacing + clear gap from edges and nav */
+#actionBar{position:relative;z-index:8;padding:var(--sp-1) var(--sp-2) var(--sp-2);display:flex;align-items:stretch;gap:var(--sp-1);}
+.ab-tile{text-align:center;font-size:var(--t-sm);line-height:1.2;padding:var(--sp-1) var(--sp-2);
+  display:flex;flex-direction:column;justify-content:center;gap:1px;flex:0 0 auto;}
+.ab-tile .muted{font-size:var(--t-xs);}
+#dropBtn{flex:1;font-size:var(--t-lg);padding:var(--sp-2);line-height:1.1;}
+#dropBtn small{display:block;font-weight:600;font-size:var(--t-xs);opacity:.85;margin-top:2px;}
+
+/* Bottom nav — even spacing, calm, clear gap from the screen edge */
+#nav{position:relative;z-index:9;display:flex;align-items:flex-end;justify-content:space-around;
+  background:linear-gradient(180deg,rgba(10,42,70,.92),rgba(4,22,40,.96));border-top:1px solid var(--panel-border);
+  padding:var(--sp-1) var(--sp-2) var(--sp-2);box-shadow:0 -5px 16px rgba(0,0,0,.32);}
+.nav-item{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;text-align:center;
+  color:var(--txt-dim);font-size:var(--t-xs);font-weight:600;cursor:pointer;padding:2px 0;
+  transition:color .15s, transform .08s;}
+.nav-item .ic{font-size:20px;line-height:1;display:block;}
+.nav-item:active{transform:scale(.9);}
+.nav-item.on{color:var(--cyan);}
+.nav-item.on .ic{filter:drop-shadow(0 0 8px rgba(34,211,238,.85));}
+/* centered, raised Play button — contained within the bar (no floating orb) */
+.nav-item.nav-play{flex:0 0 66px;color:var(--gold-1);font-weight:800;}
+.nav-item.nav-play .ic{width:52px;height:52px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(180deg,var(--gold-glow),var(--gold-2));color:#06283d;font-size:26px;margin-top:-20px;
+  border:3px solid rgba(255,255,255,.3);box-shadow:0 4px 0 #b9760f,0 8px 18px rgba(0,0,0,.45);
+  animation:playPulse 2.2s ease-in-out infinite;}
+.nav-item.nav-play:active .ic{transform:translateY(3px);box-shadow:0 1px 0 #b9760f;}
+@keyframes playPulse{0%,100%{box-shadow:0 4px 0 #b9760f,0 8px 18px rgba(0,0,0,.45),0 0 0 0 rgba(255,210,90,.5);}
+  50%{box-shadow:0 4px 0 #b9760f,0 8px 18px rgba(0,0,0,.45),0 0 0 7px rgba(255,210,90,0);}}
+
+/* =======================================================
+   MODALS
+   ======================================================= */
+#modalLayer{position:absolute;inset:0;z-index:50;display:none;align-items:center;justify-content:center;
+  background:rgba(2,12,24,.72);padding:24px;backdrop-filter:blur(2px);}
+#modalLayer.show{display:flex;}
+.modal{width:100%;max-width:340px;background:linear-gradient(180deg,var(--ocean-3),var(--ocean-1));
+  border:1px solid var(--panel-border);border-radius:var(--r-lg);padding:var(--sp-4);box-shadow:0 20px 60px rgba(0,0,0,.6);
+  animation:pop .22s ease;}
+@keyframes pop{from{transform:scale(.85);opacity:0;}to{transform:scale(1);opacity:1;}}
+.modal h3{font-size:var(--t-xl);text-align:center;}
+.modal .body{font-size:var(--t-md);color:var(--txt-dim);text-align:center;line-height:1.5;margin:var(--sp-1) 0 var(--sp-3);}
+.modal .actions{display:flex;flex-direction:column;gap:var(--sp-1);}
+
+/* =======================================================
+   SPLASH / LOGIN
+   ======================================================= */
+#splash{z-index:60;background:radial-gradient(circle at 50% 36%,#0e6a9e,#041d33 70%);
+  align-items:center;justify-content:center;overflow:hidden;}
+#splash .logo-big{text-align:center;position:relative;z-index:2;animation:floaty 2.6s ease-in-out infinite;}
+#splash .splash-char{font-size:64px;line-height:1;display:block;margin-bottom:10px;animation:charBob 2.2s ease-in-out infinite;
+  filter:drop-shadow(0 6px 16px rgba(0,0,0,.4));}
+#splash .logo-big .t{font-size:54px;font-weight:800;letter-spacing:1px;line-height:1;
+  text-shadow:0 4px 0 rgba(3,20,40,.4),0 0 36px rgba(255,210,90,.55);}
+#splash .logo-big .t span{color:var(--gold-1);}
+#splash .logo-big .s{margin-top:8px;letter-spacing:9px;color:var(--cyan);font-weight:700;font-size:13px;
+  text-shadow:0 0 14px rgba(34,211,238,.6);}
+@keyframes floaty{50%{transform:translateY(-12px);}}
+@keyframes charBob{0%,100%{transform:translateY(0) rotate(-3deg);}50%{transform:translateY(-10px) rotate(3deg);}}
+#splash .loadbar{margin:34px auto 0;width:186px;height:9px;background:rgba(0,0,0,.45);
+  border-radius:6px;overflow:hidden;box-shadow:inset 0 1px 3px rgba(0,0,0,.55);position:relative;z-index:2;}
+#splash .loadbar > i{display:block;height:100%;width:0;border-radius:6px;
+  background:linear-gradient(90deg,#7ff0ff,#ffd95e);box-shadow:0 0 14px rgba(255,220,120,.85);
+  animation:load 1.7s cubic-bezier(.45,.05,.25,1) forwards;}
+@keyframes load{to{width:100%;}}
+
+/* rising background bubbles (splash + login) */
+.bg-bubbles{position:absolute;inset:0;z-index:1;overflow:hidden;pointer-events:none;}
+.bg-bubbles i{position:absolute;bottom:-30px;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,rgba(220,245,255,.55),rgba(120,210,255,.12));
+  border:1px solid rgba(180,240,255,.3);animation:bubbleUp linear infinite;}
+@keyframes bubbleUp{0%{transform:translateY(0) translateX(0);opacity:0;}
+  10%{opacity:.9;}90%{opacity:.7;}100%{transform:translateY(-110vh) translateX(18px);opacity:0;}}
+
+#login{z-index:55;align-items:center;justify-content:center;overflow:hidden;
+  background:radial-gradient(circle at 50% 28%,#0e6a9e,#041d33 70%);}
+#login .wrap{width:100%;max-width:330px;text-align:center;padding:20px;position:relative;z-index:2;}
+#login .login-char{font-size:74px;line-height:1;display:block;margin-bottom:4px;
+  filter:drop-shadow(0 8px 18px rgba(0,0,0,.45));}
+#login.active .login-char{animation:charDrop 1s cubic-bezier(.2,1.4,.4,1) both, charBob 2.4s ease-in-out 1s infinite;}
+#login.active .logo-big{animation:logoPop .85s cubic-bezier(.2,1.5,.45,1) .15s both;}
+#login .logo-big .t{font-size:46px;font-weight:800;letter-spacing:1px;
+  text-shadow:0 4px 0 rgba(3,20,40,.4),0 0 30px rgba(255,210,90,.5);}
+#login .logo-big .t span{color:var(--gold-1);}
+#login .tagline{margin-top:8px;font-size:13px;color:var(--cyan);font-weight:600;}
+#login.active .tagline{animation:fadeUp .6s ease .55s both;}
+#login .auth{display:flex;flex-direction:column;gap:12px;margin-top:30px;}
+#login.active .auth-btn{animation:riseIn .55s cubic-bezier(.2,1.2,.45,1) both;}
+#login.active .auth-btn:nth-of-type(1){animation-delay:.62s;}
+#login.active .auth-btn:nth-of-type(2){animation-delay:.76s;}
+#login.active .auth-btn:nth-of-type(3){animation-delay:.90s;}
+#login .login-foot{margin-top:20px;}
+#login.active .login-foot{animation:fadeUp .5s ease 1.1s both;}
+@keyframes charDrop{0%{transform:translateY(-160px) scale(.3) rotate(-20deg);opacity:0;}
+  60%{opacity:1;}100%{transform:translateY(0) scale(1) rotate(0);opacity:1;}}
+@keyframes logoPop{0%{transform:scale(.2) rotate(-10deg);opacity:0;}60%{opacity:1;}
+  100%{transform:scale(1) rotate(0);opacity:1;}}
+@keyframes riseIn{from{transform:translateY(48px) scale(.9);opacity:0;}to{transform:translateY(0) scale(1);opacity:1;}}
+@keyframes fadeUp{from{transform:translateY(14px);opacity:0;}to{transform:translateY(0);opacity:1;}}
+.auth-btn{display:flex;align-items:center;justify-content:center;gap:10px;border:none;border-radius:16px;padding:15px;
+  font-family:inherit;font-weight:700;font-size:15px;cursor:pointer;box-shadow:0 6px 16px rgba(0,0,0,.32);
+  transition:transform .08s, box-shadow .08s;}
+.auth-btn:active{transform:translateY(3px) scale(.99);box-shadow:0 2px 8px rgba(0,0,0,.3);}
+.auth-apple{background:#000;color:#fff;}
+.auth-google{background:#fff;color:#222;}
+.auth-guest{background:linear-gradient(180deg,#7ff0ff,#1fb6cf);color:#04303d;border:none;}
+
+/* grids / lists for sub-screens */
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.reward-cell{display:flex;flex-direction:column;align-items:center;gap:var(--sp-0);text-align:center;}
+.reward-cell .emo{font-size:34px;}
+.tabs{display:flex;gap:var(--sp-1);margin-bottom:var(--sp-2);flex-wrap:wrap;}
+.tab{flex:1;min-width:auto;padding:var(--sp-1);border-radius:var(--r-sm);background:var(--panel-bg-2);border:1px solid var(--panel-border);
+  color:var(--txt-dim);font-size:var(--t-md);font-weight:600;cursor:pointer;text-align:center;}
+.tab.on{background:linear-gradient(180deg,#7ff0ff,#1fb6cf);color:#04303d;}
+.lb-row{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-2);border-radius:var(--r-md);margin-bottom:var(--sp-1);background:var(--panel-bg);}
+.lb-row.me{background:linear-gradient(90deg,rgba(255,217,94,.22),rgba(255,217,94,.05));border:1px solid var(--gold-1);}
+.lb-row .rk{font-weight:800;width:26px;text-align:center;}
+.lb-row .nm{flex:1;font-weight:600;font-size:var(--t-md);}
+.lb-row .sc{font-weight:700;color:var(--gold-1);font-size:var(--t-md);}
+.progress{height:8px;background:rgba(0,0,0,.4);border-radius:var(--r-pill);overflow:hidden;margin:var(--sp-1) 0;}
+.progress > i{display:block;height:100%;background:linear-gradient(90deg,#34d399,#22d3ee);}
+.mission{margin-bottom:var(--sp-2);}
+.history-row{display:flex;justify-content:space-between;font-size:var(--t-md);padding:var(--sp-1) 0;border-bottom:1px solid rgba(255,255,255,.08);}
+
+/* spin wheel */
+#wheelWrap{position:relative;width:240px;height:240px;margin:14px auto;}
+#wheel{width:100%;height:100%;border-radius:50%;border:6px solid var(--gold-2);box-shadow:0 0 24px rgba(255,210,90,.5);
+  transition:transform 4s cubic-bezier(.17,.67,.2,1);}
+#wheelPin{position:absolute;top:-6px;left:50%;transform:translateX(-50%);font-size:30px;z-index:2;color:var(--gold-1);}
+
+/* settings toggle */
+.set-row{display:flex;justify-content:space-between;align-items:center;padding:12px 4px;border-bottom:1px solid rgba(255,255,255,.08);}
+.toggle{width:46px;height:26px;border-radius:14px;background:rgba(255,255,255,.18);position:relative;cursor:pointer;transition:background .2s;}
+.toggle.on{background:var(--good);}
+.toggle i{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .2s;}
+.toggle.on i{left:23px;}
+
+/* floating points that fly up to the points counter */
+.float-num{position:absolute;z-index:46;font-weight:800;font-size:20px;color:var(--gold-1);pointer-events:none;
+  text-shadow:0 2px 6px rgba(0,0,0,.6);will-change:transform,opacity;
+  transition:transform .75s cubic-bezier(.45,0,.25,1), opacity .75s ease;}
+
+/* combo meter pop when it increments */
+#comboBox.pop{animation:comboPop .36s ease;}
+@keyframes comboPop{0%{transform:scale(1);}40%{transform:scale(1.2);}100%{transform:scale(1);}}
+
+.shake{animation:shake .4s;}
+@keyframes shake{0%,100%{transform:translate(0,0);}20%{transform:translate(-6px,4px);}40%{transform:translate(6px,-3px);}
+  60%{transform:translate(-4px,-4px);}80%{transform:translate(4px,3px);}}
+
+/* full-frame JACKPOT celebration overlay — gold flash across the ENTIRE screen */
+#jackpotFx{position:absolute;inset:0;z-index:40;pointer-events:none;opacity:0;
+  background:radial-gradient(circle at 50% 50%,rgba(255,242,180,.9),rgba(255,210,80,.6) 45%,rgba(255,175,35,.42) 78%,rgba(150,95,0,.38) 100%);}
+#jackpotFx .jp-rays{position:absolute;left:50%;top:58%;width:200%;aspect-ratio:1;transform:translate(-50%,-50%) scale(.4);
+  background:conic-gradient(from 0deg, rgba(255,235,150,.5) 0 6deg, transparent 6deg 22deg);
+  border-radius:50%;mix-blend-mode:screen;}
+#jackpotFx .jp-text{position:absolute;left:50%;top:30%;transform:translate(-50%,-50%) scale(.4);
+  font-weight:800;font-size:34px;letter-spacing:2px;color:var(--gold-1);
+  -webkit-text-stroke:2px #6b3b00;paint-order:stroke fill;text-shadow:0 0 24px rgba(255,210,90,.9);}
+#jackpotFx.show{animation:jpFlash 1.1s ease-out forwards;}
+#jackpotFx.show .jp-rays{animation:jpRays 1.1s ease-out forwards;}
+#jackpotFx.show .jp-text{animation:jpText 1.1s cubic-bezier(.2,1.5,.4,1) forwards;}
+@keyframes jpFlash{0%{opacity:0;}12%{opacity:1;}100%{opacity:0;}}
+@keyframes jpRays{0%{transform:translate(-50%,-50%) scale(.4) rotate(0);opacity:0;}
+  15%{opacity:.9;}100%{transform:translate(-50%,-50%) scale(1.1) rotate(60deg);opacity:0;}}
+@keyframes jpText{0%{transform:translate(-50%,-50%) scale(.3);opacity:0;}
+  25%{transform:translate(-50%,-50%) scale(1.1);opacity:1;}75%{opacity:1;}100%{transform:translate(-50%,-50%) scale(1) translateY(-14px);opacity:0;}}
+
+.toast{position:absolute;bottom:84px;left:50%;transform:translateX(-50%);z-index:45;background:rgba(3,22,40,.95);
+  border:1px solid var(--border);border-radius:12px;padding:10px 16px;font-size:13px;font-weight:600;
+  box-shadow:var(--shadow);opacity:0;transition:opacity .3s, transform .3s;pointer-events:none;white-space:nowrap;}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(-6px);}
+</style>
+</head>
+<body>
+<div id="phone">
+  <!-- full-frame animated underwater scene (rays, fish, jellyfish, turtle, kelp) behind ALL chrome -->
+  <canvas id="fxCanvas"></canvas>
+  <!-- full-frame background bubbles (behind all chrome, every screen) -->
+  <div class="bg-bubbles" id="globalBubbles"></div>
+
+  <!-- ===== SPLASH ===== -->
+  <div id="splash" class="screen active">
+    <div class="bg-bubbles" id="splashBubbles"></div>
+    <div class="logo-big">
+      <span class="splash-char">🐡</span>
+      <div class="t">DROP <span>RUSH</span></div>
+      <div class="s">UNDERWATER JAR GAME</div>
+      <div class="loadbar"><i></i></div>
+    </div>
+  </div>
+
+  <!-- ===== LOGIN ===== -->
+  <div id="login" class="screen">
+    <div class="bg-bubbles" id="loginBubbles"></div>
+    <div class="wrap">
+      <span class="login-char">🐡</span>
+      <div class="logo-big"><div class="t">DROP <span>RUSH</span></div></div>
+      <p class="tagline">Play, win points — redeem real rewards!</p>
+      <div class="auth">
+        <button class="auth-btn auth-apple" onclick="signInWithApple()"> Sign in with Apple</button>
+        <button class="auth-btn auth-google" onclick="signInWithGoogle()">G&nbsp; Sign in with Google</button>
+        <button class="auth-btn auth-guest" onclick="signInAsGuest()">🐠 Play as Guest</button>
+      </div>
+      <p class="muted login-foot">Prototype — auth is mocked.</p>
+    </div>
+  </div>
+
+  <!-- ===== PLAY / HOME ===== -->
+  <div id="play" class="screen">
+    <!-- HUD -->
+    <div id="hud">
+      <div class="hud-row">
+        <div class="avatar" id="hudAvatar">P</div>
+        <div class="user-meta">
+          <div class="name" id="hudName">Player123</div>
+          <div><span class="lv-badge" id="hudLevel">Lv. 28</span></div>
+          <div class="xpbar"><i style="width:62%"></i></div>
+        </div>
+        <div class="logo"><span class="l-top">DROP</span><span class="l-bot">RUSH</span></div>
+      </div>
+      <div class="hud-row">
+        <div class="pill hud-pill coin-pill" onclick="openScreen('shop')"><span class="pic">🪙</span><b id="hudCoins">0</b><span class="plus">+</span></div>
+        <div class="pill hud-pill point-pill" onclick="openScreen('rewardshop')"><span class="pic">⭐</span><b id="hudPoints">0</b><span class="plus">+</span></div>
+        <div class="icon-btn" style="margin-left:auto" id="muteBtn" onclick="toggleSound()">🔊</div>
+        <div class="icon-btn" onclick="openMail()">✉️<span class="badge" id="mailBadge">2</span></div>
+        <div class="icon-btn" onclick="openScreen('settings')">⚙️</div>
+      </div>
+    </div>
+
+    <!-- STAGE -->
+    <div id="stage">
+      <!-- left rail -->
+      <div id="sideRail">
+        <div class="rail-btn" onclick="stubModal('Event','A limited-time event. Compete for the top of the board!')">
+          <span class="ic">🏆</span><span class="lbl">Event</span><span class="cd">2d 12h</span></div>
+        <div class="rail-btn" onclick="stubModal('Treasure','Open the chest for a mystery reward!')">
+          <span class="ic">🧰</span><span class="lbl">Chest</span></div>
+        <div class="rail-btn" onclick="stubModal('Lucky Ocean','Lucky Ocean event — bonus jars!')">
+          <span class="ic">🌊</span><span class="lbl">Lucky</span><span class="cd">5h 02m</span></div>
+        <div class="rail-btn" onclick="stubModal('Golden Ball x50','Drop a golden ball worth 50× points!')">
+          <span class="ic">🟡</span><span class="lbl">Golden</span><span class="cd">1d 4h</span></div>
+        <!-- combo meter -->
+        <div id="comboBox">
+          <div class="mult" id="comboMult">x1</div>
+          <div class="combo-track" id="comboTrack"></div>
+          <div class="hit" id="comboHit">0 Hit</div>
+        </div>
+      </div>
+
+      <!-- canvas board -->
+      <div id="board"><canvas id="boardCanvas"></canvas>
+        <div id="tapHint"><span>TAP TO DROP</span><i>▾</i></div>
+      </div>
+
+      <!-- right panel (coins/points now live in the top HUD) -->
+      <div id="rightPanel">
+        <div class="promo" onclick="openScreen('rewardshop')">Play, win points — redeem real rewards!</div>
+        <div class="side-act sa-shop" onclick="openScreen('rewardshop')"><span class="ic">🎁</span><span class="lbl">Reward Shop</span></div>
+        <div class="side-act sa-lb" onclick="openScreen('leaderboard')"><span class="ic">🏆</span><span class="lbl">Leaderboard</span></div>
+        <div class="side-act sa-daily" onclick="openScreen('daily')"><span class="ic">📅</span><span class="lbl">Daily Reward</span></div>
+        <div class="side-act sa-missions" onclick="openScreen('missions')"><span class="ic">🎯</span><span class="lbl">Missions</span><span class="badge" style="position:static;margin-left:auto">3</span></div>
+        <div class="side-act sa-spin" onclick="openScreen('spin')"><span class="ic">🎡</span><span class="lbl">Spin Wheel</span></div>
+        <div class="side-act sa-free" onclick="freeDrop()"><span class="ic">▶️</span><span class="lbl">Free Drop</span><span class="tag-ad">AD</span></div>
+
+        <div class="mini-card">
+          <div style="font-weight:700;margin-bottom:4px">Daily Login</div>
+          <div class="daily-strip" id="rpDaily"></div>
+        </div>
+        <div class="mini-card lb-prev">
+          <div class="row between"><b>Weekly</b><span class="muted">Top</span></div>
+          <div id="rpLb"></div>
+          <button class="btn cyan sm" style="width:100%;margin-top:4px" onclick="openScreen('leaderboard')">View</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ACTION BAR -->
+    <div id="actionBar">
+      <div class="panel ab-tile">
+        <div class="muted">Cost/drop</div><b>🪙 <span id="abCost">0</span></b>
+      </div>
+      <div class="panel ab-tile">
+        <div class="muted">Balls</div><b id="abBalls">0</b>
+      </div>
+      <button class="btn" id="dropBtn" onclick="requestDrop()">DROP BALL<small>TAP BOARD TO AIM</small></button>
+    </div>
+
+    <!-- NAV -->
+    <div id="nav">
+      <div class="nav-item" data-nav="shop" onclick="openScreen('shop')"><span class="ic">🛒</span><span>Shop</span></div>
+      <div class="nav-item" data-nav="rewardshop" onclick="openScreen('rewardshop')"><span class="ic">🎁</span><span>Rewards</span></div>
+      <div class="nav-item" data-nav="leaderboard" onclick="openScreen('leaderboard')"><span class="ic">🏆</span><span>Ranks</span></div>
+      <div class="nav-item" data-nav="profile" onclick="openScreen('profile')"><span class="ic">👤</span><span>Profile</span></div>
+    </div>
+  </div>
+
+  <!-- ===== SUB-SCREENS (generated content) ===== -->
+  <div id="rewardshop" class="screen"><div class="sub-header"><div class="back-btn" onclick="openScreen('play')">‹</div><h2>🎁 Reward Shop</h2></div><div class="screen-scroll" id="rewardshopBody"></div></div>
+  <div id="leaderboard" class="screen"><div class="sub-header"><div class="back-btn" onclick="openScreen('play')">‹</div><h2>📊 Leaderboard</h2></div><div class="screen-scroll" id="leaderboardBody"></div></div>
+  <div id="daily" class="screen"><div class="sub-header"><div class="back-btn" onclick="openScreen('play')">‹</div><h2>📅 Daily Reward</h2></div><div class="screen-scroll" id="dailyBody"></div></div>
+  <div id="missions" class="screen"><div class="sub-header"><div class="back-btn" onclick="openScreen('play')">‹</div><h2>🎯 Missions</h2></div><div class="screen-scroll" id="missionsBody"></div></div>
+  <div id="spin" class="screen"><div class="sub-header"><div class="back-btn" onclick="openScreen('play')">‹</div><h2>🎡 Spin Wheel</h2></div><div class="screen-scroll" id="spinBody"></div></div>
+  <div id="profile" class="screen"><div class="sub-header"><div class="back-btn" onclick="openScreen('play')">‹</div><h2>👤 Profile</h2></div><div class="screen-scroll" id="profileBody"></div></div>
+  <div id="settings" class="screen"><div class="sub-header"><div class="back-btn" onclick="openScreen('play')">‹</div><h2>⚙️ Settings</h2></div><div class="screen-scroll" id="settingsBody"></div></div>
+  <div id="shop" class="screen"><div class="sub-header"><div class="back-btn" onclick="openScreen('play')">‹</div><h2>🛒 Coin Shop</h2></div><div class="screen-scroll" id="shopBody"></div></div>
+
+  <!-- full-frame jackpot celebration overlay -->
+  <div id="jackpotFx"><span class="jp-rays"></span><span class="jp-text">JACKPOT!</span></div>
+
+  <!-- ===== MODAL LAYER ===== -->
+  <div id="modalLayer"><div class="modal" id="modalBox"></div></div>
+
+  <!-- ===== TOAST ===== -->
+  <div class="toast" id="toast"></div>
+</div>
+
+<script>
+/* =========================================================
+   ===== CONFIG =====
+   Every tunable value lives here. Nothing magic-numbered below.
+   ========================================================= */
+const CONFIG = {
+  ECONOMY_MULTIPLIER: 100,        // set to 1 to use base (un-multiplied) values
+
+  COST_PER_DROP: 3,               // coins per drop (× multiplier)
+  STARTING_COINS: 2450,           // × multiplier
+  STARTING_POINTS: 0,
+  STARTING_BALLS: 87,             // session ball inventory (NOT multiplied)
+
+  // Jars left→right (base points, × multiplier). Center (index 4) = jackpot.
+  JAR_POINTS: [100, 200, 300, 500, 1000, 500, 300, 200, 100],
+
+  // Combo
+  COMBO_HITS_PER_LEVEL: 4,
+  COMBO_MAX_MULTIPLIER: 5,
+  COMBO_RESET_ON_LOWEST_JAR: true,
+  COMBO_TIMEOUT_MS: 8000,
+
+  // Ball movement
+  BALL_RAIL_SPEED: 220,           // px/sec (legacy / unused now that rail uses eased oscillation)
+  BALL_RAIL_PERIOD: 2.6,          // seconds for one full left→right→left cycle (sinusoidal; fastest at center)
+  BALL_FALL_SPEED: 900,           // px/sec vertical drop
+
+  // Character ball look (drawn purely on canvas — no image files)
+  CHARACTER: {
+    species:     "clownfish",     // 'clownfish' | 'pufferfish' | 'blob' (most polished default)
+    bodyColor:   "#ff8a2b",       // soft body color
+    bodyColor2:  "#f06a12",       // bottom gradient shade
+    outlineColor:"#7a3406",       // subtle outline
+    glowColor:   "rgba(255,170,80,0.8)",
+    eyeColor:    "#1a2b3a",       // pupils
+    cheekColor:  "rgba(255,120,140,0.5)",
+    blinkEveryMs:[1800, 4200],    // random idle blink interval range
+  },
+
+  // Daily login rewards (base coins, × multiplier), 7-day repeating cycle
+  DAILY_LOGIN: [30, 60, 90, 30, 60, 90, 150],
+
+  // Reward shop: [name, monthlyStock, basePointsRequired]  (points × multiplier)
+  REWARDS: [
+    ["iPhone",            3, 3000000, "📱"],
+    ["Apple Gift Card",   3,  300000, "🍎"],
+    ["Amazon Gift Card",  6,   75000, "📦"],
+    ["Sephora Gift Card", 9,  300000, "💄"],
+  ],
+
+  // Leaderboard rank rewards (base points, × multiplier)
+  LEADERBOARD_REWARDS: {
+    daily:   { 1: 2000,  2: 1000,  3: 500   },
+    weekly:  { 1: 10000, 2: 5000,  3: 2500  },
+    monthly: { 1: 50000, 2: 25000, 3: 10000 },
+  },
+
+  // Coin packs (base coin amounts, × multiplier). Display only — no real purchase.
+  COIN_PACKS: [
+    ["Starter",   300],
+    ["Small",    1000],
+    ["Medium",   4000],
+    ["Large",   12000],
+    ["Whale",   30000],
+  ],
+
+  ENABLE_PEG_PHYSICS: false,      // décor-only when false (v1)
+  ENABLE_SOUND: true,             // procedural WebAudio SFX; on by default (mute in HUD/Settings)
+
+  // jar visual colors left→right
+  JAR_COLORS: ["#a855f7","#3b82f6","#22d3ee","#22c55e","#ffd95e","#f97316","#ef4444","#ec4899","#a855f7"],
+};
+
+// Helper: apply economy multiplier
+const M = (base) => base * CONFIG.ECONOMY_MULTIPLIER;
+// Helper: format with thousands separators
+const fmt = (n) => Math.round(n).toLocaleString('en-US');
+// Helper: compact format for tight spaces (jar faces) — e.g. 100,000 -> "100K", 3,000,000 -> "3M"
+const fmtShort = (n) => {
+  n = Math.round(n);
+  if(n >= 1e6) return (n/1e6).toFixed(n%1e6?1:0).replace(/\.0$/,'')+'M';
+  if(n >= 1e3) return (n/1e3).toFixed(n%1e3?1:0).replace(/\.0$/,'')+'K';
+  return ''+n;
+};
+
+/* =========================================================
+   ===== STATE =====
+   One central object + thin persistence layer.
+   ========================================================= */
+let gameState = null;
+
+function defaultState(){
+  return {
+    user: { name:"Player123", avatar:"P", country:"United States", level:28, provider:"guest" },
+    coins:  M(CONFIG.STARTING_COINS),
+    points: M(CONFIG.STARTING_POINTS),
+    ballsLeft: CONFIG.STARTING_BALLS,         // balls are a session count, not multiplied
+    combo: { count:0, multiplier:1, lastHitAt:0 },
+    stats: { gamesPlayed:0, wins:0 },
+    rewardStock: CONFIG.REWARDS.map(r => r[1]),  // remaining monthly stock per reward
+    redemptions: [],                             // {name, points, ts}
+    daily: { claimedDays:[], cycleDay:0 },       // which 1-based days claimed this cycle
+    dailyClaimedToday:false,
+    spinUsedToday:false,
+    missions:[
+      { id:'m1', title:'Drop 10 balls',  goal:10, prog:0, reward:{coins:M(50)},  done:false, claimed:false },
+      { id:'m2', title:'Hit the jackpot jar', goal:1, prog:0, reward:{points:M(500)}, done:false, claimed:false },
+      { id:'m3', title:'Reach a x3 combo', goal:3, prog:1, reward:{coins:M(100)}, done:false, claimed:false },
+    ],
+  };
+}
+
+/* ---- persistence layer (in-memory now) ---- */
+// TODO[BACKEND]: swap these for localStorage or Firestore reads/writes.
+// NOTE: localStorage may be blocked in sandbox — in-memory is the safe default.
+let _memStore = null;
+function saveState(){
+  _memStore = JSON.parse(JSON.stringify(gameState));
+  // TODO[BACKEND]: await firestore.doc(`users/${uid}`).set(gameState);
+}
+function loadState(){
+  // TODO[BACKEND]: const snap = await firestore.doc(`users/${uid}`).get(); return snap.data();
+  return _memStore ? JSON.parse(JSON.stringify(_memStore)) : defaultState();
+}
+
+/* =========================================================
+   ===== STUBS / BACKEND TODO =====
+   Each works locally now; clearly swappable for real services.
+   ========================================================= */
+
+// ---- Auth ----
+function signInWithApple(){ mockSignIn('apple','Player_AAPL','A'); }
+function signInWithGoogle(){ mockSignIn('google','Player_G','G'); }
+function signInAsGuest(){ mockSignIn('guest','Player123','P'); }
+function mockSignIn(provider,name,avatar){
+  // TODO[BACKEND]: real auth (Sign in with Apple / Firebase Google OAuth / anonymous).
+  gameState = loadState();
+  gameState.user.provider = provider;
+  gameState.user.name = name;
+  gameState.user.avatar = avatar;
+  saveState();
+  enterGame();
+}
+
+// ---- Leaderboards ----
+function fetchLeaderboard(scope /* global|country */, period /* daily|weekly|monthly */){
+  // TODO[BACKEND]: fetch server-validated scores; never trust client totals.
+  const names = ["WaveKing","CoralQueen","DeepDiver","BubbleBoss","FinnY","NemoX","PearlZ","TidalT","SharkE","KrakenK"];
+  const seed = (scope.length*7 + period.length*13);
+  return names.map((n,i)=>({ rank:i+1, name:n, score: M((10000 - i*830) + seed*9) }))
+              .concat([{ rank:14, name:gameState.user.name, score: gameState.points, me:true }]);
+}
+
+// ---- Purchases ----
+function buyCoinPack(idx){
+  // TODO[BACKEND]: StoreKit / Google Play Billing / Stripe checkout + receipt validation.
+  const [name,amt] = CONFIG.COIN_PACKS[idx];
+  showModal(`Buy "${name}"`,
+    `This pack grants <b>🪙 ${fmt(M(amt))}</b> coins.<br><br>Payments are handled by the developer — coming soon.`,
+    [{label:'Got it',cls:'',fn:closeModal},
+     {label:'(Dev) Grant anyway',cls:'ghost',fn:()=>{ addCoins(M(amt)); closeModal(); toast(`+${fmt(M(amt))} coins`); }}]);
+}
+
+// ---- Rewarded ad ----
+function showRewardedAd(onComplete){
+  // TODO[BACKEND]: integrate AdMob / Unity Ads rewarded video; reward on SSV callback.
+  showModal('📺 Advertisement','Playing rewarded ad…<br><br><span class="muted">(simulated 2s)</span>',[]);
+  let secs=2;
+  const box=document.getElementById('modalBox');
+  const t=setInterval(()=>{ secs--; if(secs<=0){ clearInterval(t); closeModal(); onComplete&&onComplete(); } },1000);
+}
+
+// ---- Redemption ----
+function redeemReward(idx){
+  // TODO[BACKEND]: server-side validation of points balance, stock decrement,
+  //               identity / anti-fraud / KYC checks, fulfillment workflow.
+  const [name, , basePts, emo] = CONFIG.REWARDS[idx];
+  const cost = M(basePts);
+  if(gameState.rewardStock[idx] <= 0){ toast('Out of stock'); return; }
+  if(gameState.points < cost){
+    showModal('Not enough points',`You need <b>⭐ ${fmt(cost)}</b> but have <b>${fmt(gameState.points)}</b>.`,
+      [{label:'OK',cls:'',fn:closeModal}]); return;
+  }
+  showModal(`Redeem ${emo} ${name}?`,
+    `Cost: <b>⭐ ${fmt(cost)}</b><br>Stock left: <b>${gameState.rewardStock[idx]}</b>`,
+    [{label:'Confirm Redeem',cls:'',fn:()=>{
+        gameState.points -= cost;
+        gameState.rewardStock[idx]--;
+        gameState.redemptions.unshift({name,points:cost,ts:'just now'});
+        saveState(); syncHUD(); renderRewardShop();
+        closeModal(); SFX.reward(); toast(`Redeemed ${name}! 🎉`);
+        logAnalytics('redeem',{name,cost});
+      }},
+     {label:'Cancel',cls:'ghost',fn:closeModal}]);
+}
+
+// ---- Push / analytics (no-op stubs) ----
+function logAnalytics(event, params){ /* TODO[BACKEND]: send to analytics (Firebase / Amplitude). */ }
+function registerPush(){ /* TODO[BACKEND]: FCM token registration + permission prompt. */ }
+
+/* =========================================================
+   ===== UI / SCREENS (router) =====
+   ========================================================= */
+const SCREENS = ['splash','login','play','rewardshop','leaderboard','daily','missions','spin','profile','settings','shop'];
+
+function openScreen(id){
+  if(id!=='splash' && id!=='login') SFX.click();   // UI nav blip
+  SCREENS.forEach(s=>document.getElementById(s).classList.toggle('active', s===id));
+  // nav highlight
+  document.querySelectorAll('.nav-item[data-nav]').forEach(n=>n.classList.toggle('on', n.dataset.nav===id));
+  // lazy render sub-screens
+  if(id==='rewardshop') renderRewardShop();
+  if(id==='leaderboard') renderLeaderboard();
+  if(id==='daily') renderDaily();
+  if(id==='missions') renderMissions();
+  if(id==='spin') renderSpin();
+  if(id==='profile') renderProfile();
+  if(id==='settings') renderSettings();
+  if(id==='shop') renderShop();
+  if(id==='play'){ syncHUD(); resizeCanvas(); }
+}
+
+function enterGame(){
+  openScreen('play');
+  syncHUD();
+  resizeCanvas();
+  registerPush();
+  if(!game.running){ game.running=true; requestAnimationFrame(loop); }
+}
+
+/* ---- HUD sync ---- */
+function syncHUD(){
+  if(!gameState) return;
+  const u=gameState.user;
+  setText('hudName',u.name); setText('hudAvatar',u.avatar);
+  document.getElementById('hudAvatar').textContent=u.avatar;
+  setText('hudLevel','Lv. '+u.level);
+  countUp('hudCoins', gameState.coins);
+  countUp('hudPoints', gameState.points);
+  countUp('rpCoins', gameState.coins);
+  countUp('rpPoints', gameState.points);
+  setText('abCost', fmt(M(CONFIG.COST_PER_DROP)));
+  setText('abBalls', fmt(gameState.ballsLeft));
+  renderComboMeter();
+  renderRightDaily();
+  renderRightLb();
+  // drop button enabled state
+  // only disable for genuinely insufficient funds — mid-drop presses are buffered, not blocked
+  document.getElementById('dropBtn').disabled = (gameState.ballsLeft<=0 || gameState.coins < M(CONFIG.COST_PER_DROP));
+}
+function setText(id,t){ const e=document.getElementById(id); if(e) e.textContent=t; }
+
+// animated count-up for numeric HUD elements
+const _countCache={};
+function countUp(id, target){
+  const el=document.getElementById(id); if(!el) return;
+  const from = _countCache[id] ?? target;
+  _countCache[id]=target;
+  if(from===target){ el.textContent=fmt(target); return; }
+  const start=performance.now(), dur=450;
+  function step(now){
+    const t=Math.min(1,(now-start)/dur);
+    el.textContent=fmt(from+(target-from)*t);
+    if(t<1) requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+
+function renderRightDaily(){
+  const wrap=document.getElementById('rpDaily'); if(!wrap) return;
+  wrap.innerHTML = CONFIG.DAILY_LOGIN.map((c,i)=>{
+    const day=i+1;
+    const claimed = gameState.daily.claimedDays.includes(day);
+    const today = day === (gameState.daily.cycleDay+1);
+    return `<div class="day-tile ${claimed?'claimed':''} ${today?'today':''}">D${day}<div class="c">${fmt(M(c))}</div>${claimed?'✓':''}</div>`;
+  }).join('');
+}
+function renderRightLb(){
+  const wrap=document.getElementById('rpLb'); if(!wrap) return;
+  const data=fetchLeaderboard('global','weekly').slice(0,3);
+  const medals=['🥇','🥈','🥉'];
+  wrap.innerHTML = data.map((r,i)=>
+    `<div class="lrow"><span class="lrk">${medals[i]}</span><span class="lnm">${r.name}</span><span class="lsc">${fmtShort(r.score)}</span></div>`).join('')
+    + `<div class="lrow me"><span class="lrk">★</span><span class="lnm">You</span><span class="lsc">${fmtShort(gameState.points)}</span></div>`;
+}
+
+/* ---- Combo meter ---- */
+function renderComboMeter(){
+  setText('comboMult','x'+gameState.combo.multiplier);
+  setText('comboHit', gameState.combo.count+' Hit');
+  const track=document.getElementById('comboTrack');
+  const segs=CONFIG.COMBO_HITS_PER_LEVEL;
+  let html='';
+  for(let i=0;i<segs;i++){ html+=`<div class="combo-seg ${i<gameState.combo.count?'on':''}"></div>`; }
+  track.innerHTML=html;
+}
+
+/* =========================================================
+   ===== CANVAS GAME =====
+   ========================================================= */
+const canvas = document.getElementById('boardCanvas');
+const ctx = canvas.getContext('2d');
+let CW=0, CH=0, DPR=1;
+// full-frame FX canvas (rays, fish, jellyfish, turtle, kelp) — behind ALL chrome
+const fxCanvas = document.getElementById('fxCanvas');
+const fxCtx = fxCanvas.getContext('2d');
+let FW=0, FH=0;
+
+const game = {
+  running:false,
+  ball:{ x:0, y:0, r:14, dir:1, dropping:false, vy:0, squash:1,
+         phase:0,            // sinusoidal rail phase (radians)
+         idle:0,             // idle bob/breathe accumulator
+         blink:0,            // 0..1 eyelid close amount
+         blinkAt:1500,       // ms until next blink
+         landSquash:0,       // 0..1 landing squash impulse (decays)
+         trail:[] },         // recent positions for a motion trail while dropping
+  railY:34,
+  jarTop:0, jarH:0,
+  edgeSign:0,                // tracks rail edge crossings for bonk SFX
+  targetZone:-1,            // jar currently under the aim line (highlight)
+  particles:[],
+  bubbles:[],
+  ripples:[],
+  splashes:[],
+  fish:[], jelly:[], coral:[], seabed:[], turtle:null,
+  shake:0,
+  flash:0,                   // jackpot celebratory flash (0..1, decays)
+  dropQueued:false,          // buffered press so DROP always responds
+  lastTs:0,
+};
+
+function resizeCanvas(){
+  const board=document.getElementById('board');
+  const rect=board.getBoundingClientRect();
+  if(rect.width===0) return;
+  DPR=Math.min(2,window.devicePixelRatio||1);
+  CW=rect.width; CH=rect.height;
+  canvas.width=CW*DPR; canvas.height=CH*DPR;
+  canvas.style.width=CW+'px'; canvas.style.height=CH+'px';
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  game.railY = 34;
+  game.jarH = Math.min(128, CH*0.21);          // catcher band (bowls, value badge on body)
+  game.jarTop = CH - game.jarH - 6;
+  game.catchY = game.jarTop + game.jarH*0.16;   // y where the fish enters the bowl mouth
+  if(game.ball.y===0){ game.ball.x=CW/2; game.ball.y=game.railY; }
+  resizeFx();
+}
+
+// size the full-frame FX canvas to the whole phone, then (re)build the scene
+function resizeFx(){
+  const ph=document.getElementById('phone');
+  const r=ph.getBoundingClientRect();
+  if(r.width===0) return;
+  FW=r.width; FH=r.height;
+  fxCanvas.width=FW*DPR; fxCanvas.height=FH*DPR;
+  fxCanvas.style.width=FW+'px'; fxCanvas.style.height=FH+'px';
+  fxCtx.setTransform(DPR,0,0,DPR,0,0);
+  initSeaLife();
+}
+
+// Build the decorative (non-interactive) underwater scene in FULL-FRAME space (FW x FH).
+function initSeaLife(){
+  if(!FW) return;
+  const rnd=(a,b)=>a+Math.random()*(b-a);
+  // tropical fish swimming across the whole frame at various depths
+  game.fish=[];
+  const fishCols=['#ffb347','#ff6f61','#5adfe0','#7ad7ff','#ffd95e','#9b6bff','#4ee29b'];
+  for(let i=0;i<8;i++){
+    const dir=Math.random()<0.5?1:-1;
+    game.fish.push({ x:Math.random()*FW, y:rnd(FH*0.08, FH*0.86),
+      sp:rnd(14,34), dir, size:rnd(8,15), col:fishCols[i%fishCols.length], wob:Math.random()*6 });
+  }
+  // jellyfish drifting
+  game.jelly=[];
+  for(let i=0;i<3;i++){
+    game.jelly.push({ x:rnd(FW*0.12,FW*0.88), y:rnd(FH*0.18, FH*0.7),
+      r:rnd(11,17), ph:Math.random()*6, drift:rnd(-6,6) });
+  }
+  // a slow drifting turtle
+  game.turtle={ x:Math.random()*FW, y:rnd(FH*0.12, FH*0.4), sp:rnd(8,12), dir:Math.random()<0.5?1:-1, ph:0 };
+  // seabed kelp/coral SILHOUETTES spanning the whole width, anchored at the frame bottom
+  const seabedY=FH-2;
+  game.coral=[];
+  const nC=6;
+  for(let i=0;i<nC;i++){
+    game.coral.push({ x: FW*(0.08 + i*0.84/(nC-1)) + rnd(-14,14),
+      h:rnd(FH*0.10, FH*0.20), w:rnd(FH*0.05, FH*0.085),
+      lean:rnd(-0.18,0.18), blades:Math.floor(rnd(4,7)), ph:Math.random()*6 });
+  }
+  game.seabed=[];
+  for(let i=0;i<5;i++){
+    game.seabed.push({ x:rnd(FW*0.06,FW*0.94), y:seabedY-rnd(2,8),
+      type:Math.random()<0.5?'star':'shell', size:rnd(6,9), col:['#ffb347','#ff6f9c','#ffd95e','#b98cff'][i%4], rot:rnd(0,6) });
+  }
+}
+window.addEventListener('resize', ()=>{ if(document.getElementById('play').classList.contains('active')) resizeCanvas(); });
+
+function spawnBubble(anywhere){
+  return { x:Math.random()*CW, y: anywhere? Math.random()*CH : CH+10,
+           r:2+Math.random()*5, sp:14+Math.random()*30, sway:Math.random()*Math.PI*2 };
+}
+
+// tap board to drop (also acts as aim confirm)
+canvas.addEventListener('pointerdown', ()=>{ requestDrop(); });
+
+/* ---- Drop request / gating ---- */
+function canDrop(){
+  if(game.ball.dropping) return {ok:false,reason:'busy'};
+  if(gameState.ballsLeft <= 0) return {ok:false,reason:'balls'};
+  if(gameState.coins < M(CONFIG.COST_PER_DROP)) return {ok:false,reason:'coins'};
+  return {ok:true};
+}
+
+function requestDrop(){
+  const c=canDrop();
+  if(!c.ok){
+    if(c.reason==='busy'){ game.dropQueued=true; return; }   // buffer it; fires on landing
+    return showOutOfModal(c.reason);
+  }
+  // spend
+  gameState.coins -= M(CONFIG.COST_PER_DROP);
+  gameState.ballsLeft -= 1;
+  gameState.stats.gamesPlayed++;
+  progressMission('m1',1);
+  saveState();
+  // start drop
+  game.ball.dropping=true;
+  game.ball.vy=0;
+  document.getElementById('tapHint')?.classList.add('hidden');
+  syncHUD();
+  haptic(8);
+  SFX.drop();
+  logAnalytics('drop',{x:game.ball.x});
+}
+
+function showOutOfModal(reason){
+  SFX.error();
+  const msg = reason==='coins' ? 'You are out of coins!' : 'You are out of balls!';
+  showModal('🪙 '+msg,'Get a free drop by watching an ad, or top up.',
+    [{label:'📺 Get Free Drop',cls:'',fn:()=>{ closeModal(); freeDrop(); }},
+     {label:'+ Add Coins (Dev)',cls:'cyan',fn:()=>{ addCoins(M(500)); gameState.ballsLeft+=10; saveState(); syncHUD(); closeModal(); toast('Dev top-up added'); }},
+     {label:'Coin Shop',cls:'ghost',fn:()=>{ closeModal(); openScreen('shop'); }}]);
+}
+
+/* ---- Landing resolution ---- */
+function resolveLanding(){
+  const zone = Math.min(8, Math.max(0, Math.floor(game.ball.x / (CW/9))));
+  const basePts = CONFIG.JAR_POINTS[zone];
+  const isJackpot = zone===4;
+  const isLowest = basePts === Math.min(...CONFIG.JAR_POINTS);
+
+  // combo handling
+  const cm = gameState.combo;
+  let comboLevelUp=false;
+  if(CONFIG.COMBO_RESET_ON_LOWEST_JAR && isLowest){
+    cm.count=0; cm.multiplier=1;
+  } else {
+    cm.count++;
+    cm.lastHitAt=performance.now();
+    if(cm.count>=CONFIG.COMBO_HITS_PER_LEVEL){
+      cm.count=0;
+      cm.multiplier=Math.min(CONFIG.COMBO_MAX_MULTIPLIER, cm.multiplier+1);
+      comboLevelUp=true;
+    }
+  }
+  const award = M(basePts) * cm.multiplier;
+  gameState.points += award;
+  if(!isLowest) gameState.stats.wins++;
+
+  // missions
+  if(cm.multiplier>=3) completeMission('m3');
+  if(isJackpot) completeMission('m2');
+
+  // visuals + juice
+  const ly=game.catchY;
+  jarFlash(zone, isJackpot);
+  floatPoints(award, game.ball.x, ly);
+  if(isJackpot){
+    game.shake=18; game.flash=1;                                 // board shake + canvas flash
+    burst(game.ball.x, ly, 54, CONFIG.JAR_COLORS[zone]);
+    burst(game.ball.x, ly-20, 24, '#ffe27a');                    // extra golden puff
+    const ph=document.getElementById('phone'); ph.classList.add('shake'); setTimeout(()=>ph.classList.remove('shake'),460);
+    jackpotCelebrate();                                          // FULL-FRAME celebration overlay
+    SFX.jackpot();
+  } else { burst(game.ball.x, ly, 14, CONFIG.JAR_COLORS[zone]); SFX.land(zone); }
+  if(comboLevelUp) SFX.combo(cm.multiplier);
+  game.ripples.push({x:game.ball.x,y:ly,r:6,a:1});
+  game.ripples.push({x:game.ball.x,y:ly,r:2,a:0.8});
+  comboPop();
+  haptic(isJackpot?[20,40,20]:12);
+
+  saveState();
+  syncHUD();
+
+  // reset ball back on rail
+  game.ball.dropping=false;
+  game.ball.y=game.railY;
+  game.ball.squash=1;
+  game.ball.trail.length=0;
+
+  // buffered press → fire the next drop immediately (DROP always feels responsive)
+  if(game.dropQueued){ game.dropQueued=false; if(canDrop().ok){ setTimeout(requestDrop, 60); return; } }
+  document.getElementById('tapHint')?.classList.remove('hidden');
+}
+
+// combo timeout check
+function checkComboTimeout(){
+  const cm=gameState.combo;
+  if(cm.multiplier>1 || cm.count>0){
+    if(performance.now()-cm.lastHitAt > CONFIG.COMBO_TIMEOUT_MS && cm.lastHitAt>0){
+      cm.count=0; cm.multiplier=1; renderComboMeter();
+    }
+  }
+}
+
+/* ---- jar flash state ---- */
+const jarFlashState = new Array(9).fill(0);
+function jarFlash(i,jackpot){ jarFlashState[i]= jackpot?1.6:1; }
+
+/* =========================================================
+   ===== GAME LOOP =====
+   ========================================================= */
+function loop(ts){
+  if(!game.running){ return; }
+  const dt = Math.min(0.05, (ts-(game.lastTs||ts))/1000);
+  game.lastTs=ts;
+  updateFx(dt);            // sea-life drift — runs on every screen
+  renderFx();              // full-frame décor — behind all screens
+  if(document.getElementById('play').classList.contains('active')){
+    update(dt);
+    render();
+  }
+  requestAnimationFrame(loop);
+}
+// full-frame scene drift (fish / jellyfish / turtle) — independent of the board
+function updateFx(dt){
+  game.fish.forEach(f=>{ f.x += f.sp*f.dir*dt; f.wob+=dt*2.5;
+    if(f.dir>0 && f.x>FW+34) f.x=-34; if(f.dir<0 && f.x<-34) f.x=FW+34; });
+  game.jelly.forEach(j=>{ j.ph+=dt*1.4; j.x+=j.drift*dt*0.3;
+    if(j.x<-30) j.x=FW+30; if(j.x>FW+30) j.x=-30; });
+  if(game.turtle){ const tr=game.turtle; tr.x+=tr.sp*tr.dir*dt; tr.ph+=dt;
+    if(tr.dir>0&&tr.x>FW+45) tr.x=-45; if(tr.dir<0&&tr.x<-45) tr.x=FW+45; }
+}
+
+function update(dt){
+  const b=game.ball;
+  // --- idle character animation (always) ---
+  b.idle += dt;
+  b.blinkAt -= dt*1000;
+  if(b.blink>0){ b.blink = Math.max(0, b.blink - dt*8); }      // open eyes back up
+  if(b.blinkAt<=0 && b.blink<=0){
+    b.blink = 1;                                                // close (blink)
+    const [lo,hi]=CONFIG.CHARACTER.blinkEveryMs;
+    b.blinkAt = lo + ((b.idle*997)%1)*(hi-lo);                  // pseudo-random next blink
+  }
+  if(b.landSquash>0) b.landSquash = Math.max(0, b.landSquash - dt*4);
+
+  if(!b.dropping){
+    // EASED RAIL: position = center + amplitude * sin(phase); phase advances at a
+    // constant rate so horizontal velocity peaks at center and eases to ~0 at the
+    // edges (pendulum feel). Full travel range is preserved.
+    const rate = (2*Math.PI) / CONFIG.BALL_RAIL_PERIOD;        // radians/sec
+    b.phase += rate * dt;
+    const center = CW/2, amp = CW/2 - b.r;
+    b.x = center + amp * Math.sin(b.phase);
+    // soft "bonk" when the fish reaches a rail edge (velocity ∝ cos(phase))
+    const vSign = Math.cos(b.phase) >= 0 ? 1 : -1;
+    if(game.edgeSign && vSign!==game.edgeSign) SFX.bonk();
+    game.edgeSign = vSign;
+    // which jar is the aim line over right now (for the target highlight)?
+    game.targetZone = Math.min(8, Math.max(0, Math.floor(b.x/(CW/9))));
+    b.trail.length=0;
+  } else {
+    // fall straight down (ENABLE_PEG_PHYSICS=false → no deflection)
+    // TODO[v1.1]: if CONFIG.ENABLE_PEG_PHYSICS, run peg collision integration here.
+    b.y += CONFIG.BALL_FALL_SPEED * dt;
+    b.trail.push({x:b.x,y:b.y}); if(b.trail.length>10) b.trail.shift();
+    if(b.y >= game.catchY){
+      b.y=game.catchY;
+      b.landSquash = 1;                                         // squash on landing
+      game.splashes.push({x:b.x,y:game.catchY,t:0});
+      resolveLanding();
+    }
+  }
+
+  // particles
+  game.particles.forEach(p=>{ p.x+=p.vx*dt; p.y+=p.vy*dt; p.vy+=400*dt; p.life-=dt; });
+  game.particles=game.particles.filter(p=>p.life>0);
+  // ripples
+  game.ripples.forEach(r=>{ r.r+=120*dt; r.a-=dt*1.4; });
+  game.ripples=game.ripples.filter(r=>r.a>0);
+  // splashes
+  game.splashes.forEach(s=>s.t+=dt);
+  game.splashes=game.splashes.filter(s=>s.t<0.5);
+  // jar flash decay
+  for(let i=0;i<9;i++){ if(jarFlashState[i]>0) jarFlashState[i]=Math.max(0,jarFlashState[i]-dt*2.2); }
+  // shake decay (jackpot flash is now a full-frame DOM overlay)
+  if(game.shake>0) game.shake=Math.max(0,game.shake-dt*40);
+
+  checkComboTimeout();
+}
+
+/* =========================================================
+   ===== RENDER =====
+   ========================================================= */
+// BOARD render — gameplay only (rail, aim, ball, catchers, ripples, particles).
+function render(){
+  ctx.clearRect(0,0,CW,CH);
+  let sx=0, sy=0;
+  if(game.shake>0){ sx=(Math.random()-0.5)*game.shake; sy=(Math.random()-0.5)*game.shake; }
+  ctx.save(); ctx.translate(sx,sy);
+  drawRail();
+  drawAimLine();
+  drawBall();          // with motion trail while dropping
+  drawCatchers();      // wide open bowls + value badge + aim highlight
+  drawRipples();
+  drawParticles();
+  ctx.restore();
+}
+
+// FULL-FRAME render — animated underwater décor behind the entire UI.
+function renderFx(){
+  if(!FW) return;
+  fxCtx.clearRect(0,0,FW,FH);
+  drawLightRays();
+  drawCoralBed();      // kelp silhouettes + starfish/shells along the frame bottom
+  drawSeaLife();       // turtle, fish, jellyfish drifting across the whole frame
+}
+
+// Slowly drifting volumetric light beams from the surface (full frame).
+function drawLightRays(){
+  const t=game.lastTs/4000;
+  fxCtx.save();
+  fxCtx.globalCompositeOperation='screen';
+  for(let i=0;i<5;i++){
+    const baseX = FW*(0.12+i*0.19) + Math.sin(t+i)*22;
+    const topW = FW*0.08, botW = FW*0.18;
+    fxCtx.beginPath();
+    fxCtx.moveTo(baseX-topW/2, 0);
+    fxCtx.lineTo(baseX+topW/2, 0);
+    fxCtx.lineTo(baseX+botW/2, FH);
+    fxCtx.lineTo(baseX-botW/2, FH);
+    fxCtx.closePath();
+    const g=fxCtx.createLinearGradient(0,0,0,FH);
+    g.addColorStop(0,'rgba(150,225,255,0.09)');
+    g.addColorStop(1,'rgba(150,225,255,0)');
+    fxCtx.fillStyle=g; fxCtx.fill();
+  }
+  fxCtx.restore();
+}
+
+// ===== decorative sea life (non-interactive, gently animated) =====
+function drawSeaLife(){
+  if(game.turtle) drawTurtle(game.turtle);
+  game.fish.forEach(drawFish);
+  game.jelly.forEach(drawJelly);
+}
+function drawFish(f){
+  const bob=Math.sin(f.wob)*2;
+  fxCtx.save(); fxCtx.translate(f.x, f.y+bob); fxCtx.scale(f.dir,1); fxCtx.globalAlpha=0.85;
+  fxCtx.beginPath(); fxCtx.moveTo(-f.size*0.8,0);
+  fxCtx.lineTo(-f.size*1.5,-f.size*0.6); fxCtx.lineTo(-f.size*1.5,f.size*0.6); fxCtx.closePath();
+  fxCtx.fillStyle=f.col; fxCtx.fill();                              // tail
+  fxCtx.beginPath(); fxCtx.ellipse(0,0,f.size,f.size*0.62,0,0,7); fxCtx.fillStyle=f.col; fxCtx.fill();
+  fxCtx.beginPath(); fxCtx.ellipse(f.size*0.1,f.size*0.22,f.size*0.6,f.size*0.28,0,0,7);
+  fxCtx.fillStyle='rgba(255,255,255,.25)'; fxCtx.fill();
+  fxCtx.beginPath(); fxCtx.arc(f.size*0.45,-f.size*0.12,f.size*0.14,0,7); fxCtx.fillStyle='#fff'; fxCtx.fill();
+  fxCtx.beginPath(); fxCtx.arc(f.size*0.48,-f.size*0.12,f.size*0.06,0,7); fxCtx.fillStyle='#16202c'; fxCtx.fill();
+  fxCtx.restore();
+}
+function drawJelly(j){
+  fxCtx.save();
+  fxCtx.translate(j.x+Math.sin(j.ph)*3, j.y+Math.sin(j.ph*0.8)*6); fxCtx.globalAlpha=0.5;
+  fxCtx.beginPath(); fxCtx.ellipse(0,0,j.r,j.r*0.8,0,Math.PI,2*Math.PI);
+  const g=fxCtx.createLinearGradient(0,-j.r,0,j.r); g.addColorStop(0,'#ff9fe0'); g.addColorStop(1,'rgba(255,120,210,0.18)');
+  fxCtx.fillStyle=g; fxCtx.fill();
+  fxCtx.beginPath(); fxCtx.moveTo(-j.r,0); fxCtx.lineTo(j.r,0); fxCtx.lineTo(j.r*0.7,j.r*0.2); fxCtx.lineTo(-j.r*0.7,j.r*0.2); fxCtx.closePath();
+  fxCtx.fillStyle='rgba(255,150,220,0.35)'; fxCtx.fill();
+  fxCtx.strokeStyle='rgba(255,170,225,0.5)'; fxCtx.lineWidth=1.5; fxCtx.lineCap='round';
+  for(let i=-2;i<=2;i++){ const tx=i*j.r*0.3; fxCtx.beginPath(); fxCtx.moveTo(tx,j.r*0.2);
+    fxCtx.quadraticCurveTo(tx+Math.sin(j.ph+i)*3, j.r*0.9, tx+Math.sin(j.ph+i+1)*4, j.r*1.6); fxCtx.stroke(); }
+  fxCtx.restore();
+}
+function drawTurtle(t){
+  fxCtx.save(); fxCtx.translate(t.x, t.y+Math.sin(t.ph)*3); fxCtx.scale(t.dir,1); fxCtx.globalAlpha=0.75;
+  const R=16; fxCtx.fillStyle='#2c8f6f';
+  fxCtx.beginPath(); fxCtx.ellipse(-R*0.4,-R*0.5,R*0.5,R*0.25,-0.6,0,7); fxCtx.fill();
+  fxCtx.beginPath(); fxCtx.ellipse(-R*0.4, R*0.5,R*0.5,R*0.25, 0.6,0,7); fxCtx.fill();
+  fxCtx.beginPath(); fxCtx.ellipse(R*0.55,-R*0.4,R*0.35,R*0.2,-0.5,0,7); fxCtx.fill();
+  fxCtx.beginPath(); fxCtx.ellipse(R*0.55, R*0.4,R*0.35,R*0.2, 0.5,0,7); fxCtx.fill();
+  fxCtx.beginPath(); fxCtx.arc(R*0.92,0,R*0.32,0,7); fxCtx.fillStyle='#37a37f'; fxCtx.fill();
+  fxCtx.beginPath(); fxCtx.arc(R*1.02,-R*0.1,R*0.06,0,7); fxCtx.fillStyle='#16202c'; fxCtx.fill();
+  fxCtx.beginPath(); fxCtx.ellipse(0,0,R,R*0.8,0,0,7);
+  const g=fxCtx.createRadialGradient(-4,-4,2,0,0,R); g.addColorStop(0,'#3fbf8f'); g.addColorStop(1,'#1f7a59');
+  fxCtx.fillStyle=g; fxCtx.fill(); fxCtx.strokeStyle='rgba(10,40,30,.5)'; fxCtx.lineWidth=1.5; fxCtx.stroke();
+  fxCtx.strokeStyle='rgba(10,50,38,.45)'; fxCtx.lineWidth=1;
+  for(let a=0;a<6;a++){ fxCtx.beginPath(); fxCtx.moveTo(0,0); fxCtx.lineTo(Math.cos(a/6*7)*R*0.9, Math.sin(a/6*7)*R*0.7); fxCtx.stroke(); }
+  fxCtx.restore();
+}
+// seabed décor — soft, dark, low-opacity kelp silhouettes anchored at the frame
+// bottom (full width) that recede as DEPTH, plus dim resting starfish/shells.
+function drawCoralBed(){
+  const t=game.lastTs/1200, base=FH-1;
+  game.coral.forEach(c=>{
+    const sway=Math.sin(t+c.ph);
+    [[0.30,1.0,'rgba(3,22,36,'],[0.22,0.78,'rgba(8,34,52,']].forEach(([alpha,scale,rgb])=>{
+      fxCtx.fillStyle=rgb+alpha+')';
+      const blades=c.blades;
+      for(let bI=0;bI<blades;bI++){
+        const f = blades>1 ? bI/(blades-1) : 0.5;
+        const bx = c.x + (f-0.5)*c.w*scale;
+        const bh = c.h*scale*(0.55+0.45*Math.sin(f*Math.PI));
+        const tip = bx + (c.lean + sway*0.07)*bh;
+        const wb = Math.max(4, bh*0.07);
+        fxCtx.beginPath();
+        fxCtx.moveTo(bx-wb, base);
+        fxCtx.quadraticCurveTo(bx-wb*0.6, base-bh*0.5, tip, base-bh);
+        fxCtx.quadraticCurveTo(bx+wb*0.6, base-bh*0.5, bx+wb, base);
+        fxCtx.closePath(); fxCtx.fill();
+      }
+    });
+  });
+  game.seabed.forEach(o=>{
+    fxCtx.save(); fxCtx.translate(o.x,o.y); fxCtx.globalAlpha=0.45; fxCtx.fillStyle=o.col;
+    if(o.type==='star'){ fxCtx.rotate(o.rot); fxCtx.beginPath();
+      for(let i=0;i<5;i++){ const a=i/5*Math.PI*2-Math.PI/2;
+        fxCtx.lineTo(Math.cos(a)*o.size, Math.sin(a)*o.size);
+        const a2=a+Math.PI/5; fxCtx.lineTo(Math.cos(a2)*o.size*0.45, Math.sin(a2)*o.size*0.45); }
+      fxCtx.closePath(); fxCtx.fill();
+    } else { fxCtx.beginPath(); fxCtx.arc(0,o.size*0.4,o.size,Math.PI,2*Math.PI); fxCtx.fill();
+      fxCtx.strokeStyle='rgba(0,0,0,.18)'; fxCtx.lineWidth=1;
+      for(let i=-2;i<=2;i++){ fxCtx.beginPath(); fxCtx.moveTo(0,o.size*0.4); fxCtx.lineTo(i*o.size*0.35,o.size*0.4-o.size); fxCtx.stroke(); } }
+    fxCtx.restore();
+  });
+}
+
+function drawBubbles(){
+  ctx.save();
+  game.bubbles.forEach(b=>{
+    ctx.beginPath(); ctx.arc(b.x,b.y,b.r,0,7);
+    ctx.fillStyle='rgba(160,230,255,0.12)'; ctx.fill();
+    ctx.strokeStyle='rgba(180,240,255,0.25)'; ctx.lineWidth=1; ctx.stroke();
+  });
+  ctx.restore();
+}
+
+function drawPegs(){
+  // decorative peg field (ENABLE_PEG_PHYSICS=false → purely cosmetic)
+  ctx.save();
+  const rows=5, top=game.railY+50, bottom=game.jarTop-40;
+  const gap=(bottom-top)/rows;
+  for(let r=0;r<rows;r++){
+    const y=top+r*gap;
+    const cols = (r%2===0)?5:4;
+    const off = (r%2===0)?0:(CW/5)/2;
+    for(let c=0;c<cols;c++){
+      const x = off + (c+0.5)*(CW/5);
+      ctx.beginPath(); ctx.arc(x,y,3.2,0,7);
+      ctx.fillStyle='rgba(150,220,255,0.35)'; ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function drawRail(){
+  ctx.save();
+  ctx.strokeStyle='rgba(150,225,255,0.5)'; ctx.lineWidth=3;
+  ctx.beginPath(); ctx.moveTo(0,game.railY); ctx.lineTo(CW,game.railY); ctx.stroke();
+  ctx.restore();
+}
+
+function drawAimLine(){
+  if(game.ball.dropping) return;
+  ctx.save();
+  ctx.setLineDash([4,7]);
+  ctx.lineWidth=2.5;
+  ctx.strokeStyle='rgba(120,240,255,0.7)';
+  ctx.shadowColor='rgba(120,240,255,0.9)'; ctx.shadowBlur=8;
+  ctx.beginPath(); ctx.moveTo(game.ball.x, game.railY+10); ctx.lineTo(game.ball.x, game.catchY); ctx.stroke();
+  ctx.restore();
+}
+
+// Polished sea-creature mascot (pure canvas). Soft gradient shading, big expressive
+// eyes, subtle outline + glow, idle breathe/wiggle/blink, drop-stretch & land-squash.
+// CONFIG.CHARACTER.species picks the creature ('clownfish' default).
+function drawBall(){
+  const b=game.ball, C=CONFIG.CHARACTER, r=b.r;
+  // ---- motion trail while dropping ----
+  if(b.dropping && b.trail.length){
+    ctx.save();
+    b.trail.forEach((p,i)=>{
+      const a=(i/b.trail.length)*0.32;
+      ctx.beginPath(); ctx.arc(p.x, p.y, r*(0.35+0.5*i/b.trail.length), 0, 7);
+      ctx.fillStyle='rgba(255,200,120,'+a+')'; ctx.fill();
+    });
+    ctx.restore();
+  }
+  // ---- squash & stretch + idle wiggle ----
+  let sx=1, sy=1;
+  const breathe = Math.sin(b.idle*2.2)*0.05;
+  sx += breathe; sy -= breathe;
+  if(b.dropping){ sx*=0.86; sy*=1.16; }
+  sx += b.landSquash*0.5; sy -= b.landSquash*0.5;
+
+  ctx.save();
+  ctx.translate(b.x, b.y);
+  if(!b.dropping) ctx.rotate(Math.sin(b.idle*2.8)*0.05);    // gentle personality wiggle
+  ctx.scale(sx, sy);
+  ctx.shadowColor=C.glowColor; ctx.shadowBlur=16;
+
+  const species=C.species||'clownfish';
+  if(species==='pufferfish') drawPufferfish(C,r,b);
+  else if(species==='blob')  drawBlobCreature(C,r,b);
+  else                       drawClownfish(C,r,b);
+
+  ctx.restore();
+}
+// shared expressive face (big eyes + highlights, cheeks, smile)
+function drawFishFace(C,r,b){
+  ctx.shadowBlur=0;
+  const open=Math.max(0.1, 1-b.blink);
+  const ex=r*0.32, ey=-r*0.15, ew=r*0.30, eh=r*0.40*open;
+  ctx.fillStyle=C.cheekColor;
+  ctx.beginPath(); ctx.arc(-r*0.52,r*0.24,r*0.2,0,7); ctx.fill();
+  ctx.beginPath(); ctx.arc( r*0.52,r*0.24,r*0.2,0,7); ctx.fill();
+  for(const s of [-1,1]){
+    ctx.beginPath(); ctx.ellipse(s*ex,ey,ew,eh,0,0,7); ctx.fillStyle='#fff'; ctx.fill();
+    ctx.lineWidth=1; ctx.strokeStyle='rgba(20,30,45,.22)'; ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(s*ex,ey+eh*0.14,ew*0.56,eh*0.66,0,0,7); ctx.fillStyle=C.eyeColor; ctx.fill();
+    ctx.beginPath(); ctx.arc(s*ex-ew*0.22,ey-eh*0.24,ew*0.27,0,7); ctx.fillStyle='rgba(255,255,255,.96)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(s*ex+ew*0.2,ey+eh*0.12,ew*0.12,0,7); ctx.fillStyle='rgba(255,255,255,.7)'; ctx.fill();
+  }
+  ctx.beginPath(); ctx.lineWidth=1.8; ctx.strokeStyle=C.outlineColor; ctx.lineCap='round';
+  ctx.arc(0,r*0.34,r*0.30,0.16*Math.PI,0.84*Math.PI); ctx.stroke();
+}
+function drawClownfish(C,r,b){
+  ctx.save(); ctx.shadowBlur=0; ctx.fillStyle=C.bodyColor2;
+  // tail fin (left)
+  ctx.beginPath(); ctx.moveTo(-r*0.8,0);
+  ctx.quadraticCurveTo(-r*1.5,-r*0.7,-r*1.7,-r*0.5);
+  ctx.quadraticCurveTo(-r*1.25,0,-r*1.7,r*0.5);
+  ctx.quadraticCurveTo(-r*1.5,r*0.7,-r*0.8,0); ctx.closePath(); ctx.fill();
+  // dorsal + ventral fins
+  ctx.beginPath(); ctx.ellipse(0,-r*0.82,r*0.5,r*0.26,0,0,7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(-r*0.15,r*0.86,r*0.34,r*0.2,0,0,7); ctx.fill();
+  ctx.restore();
+  // body
+  ctx.shadowColor=C.glowColor; ctx.shadowBlur=14;
+  const grd=ctx.createRadialGradient(-r*0.3,-r*0.42,r*0.2,0,0,r*1.15);
+  grd.addColorStop(0,'#ffd9a8'); grd.addColorStop(0.45,C.bodyColor); grd.addColorStop(1,C.bodyColor2);
+  ctx.beginPath(); ctx.ellipse(0,0,r*1.08,r*0.94,0,0,7); ctx.fillStyle=grd; ctx.fill();
+  ctx.shadowBlur=0; ctx.lineWidth=1.5; ctx.strokeStyle=C.outlineColor; ctx.stroke();
+  // white clownfish bands (clipped to body)
+  ctx.save(); ctx.beginPath(); ctx.ellipse(0,0,r*1.08,r*0.94,0,0,7); ctx.clip();
+  [-r*0.2, r*0.5].forEach(bx=>{
+    ctx.beginPath(); ctx.moveTo(bx-r*0.17,-r); ctx.quadraticCurveTo(bx+r*0.05,0,bx-r*0.17,r);
+    ctx.lineTo(bx+r*0.17,r); ctx.quadraticCurveTo(bx+r*0.27,0,bx+r*0.17,-r); ctx.closePath();
+    ctx.fillStyle='#fff'; ctx.fill(); ctx.lineWidth=1.4; ctx.strokeStyle='rgba(40,20,5,.3)'; ctx.stroke();
+  });
+  ctx.restore();
+  // gloss
+  ctx.beginPath(); ctx.ellipse(-r*0.34,-r*0.46,r*0.34,r*0.17,-0.5,0,7); ctx.fillStyle='rgba(255,255,255,.5)'; ctx.fill();
+  drawFishFace(C,r,b);
+}
+function drawPufferfish(C,r,b){
+  ctx.fillStyle=C.bodyColor2; const spikes=10;
+  for(let i=0;i<spikes;i++){
+    const a=(i/spikes)*Math.PI*2 + 0.15 + Math.sin(b.idle*1.5)*0.04;
+    const ix=Math.cos(a), iy=Math.sin(a);
+    ctx.beginPath();
+    ctx.moveTo(ix*r*0.8 - iy*r*0.17, iy*r*0.8 + ix*r*0.17);
+    ctx.lineTo(ix*r*1.26, iy*r*1.26);
+    ctx.lineTo(ix*r*0.8 + iy*r*0.17, iy*r*0.8 - ix*r*0.17);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.beginPath(); ctx.moveTo(-r*0.85,0); ctx.lineTo(-r*1.55,-r*0.55); ctx.lineTo(-r*1.55,r*0.55); ctx.closePath(); ctx.fill();
+  ctx.shadowBlur=0;
+  const grd=ctx.createRadialGradient(-r*0.3,-r*0.4,r*0.2,0,0,r);
+  grd.addColorStop(0,'#fff2cf'); grd.addColorStop(0.4,C.bodyColor); grd.addColorStop(1,C.bodyColor2);
+  ctx.beginPath(); ctx.arc(0,0,r,0,7); ctx.fillStyle=grd; ctx.fill();
+  ctx.lineWidth=1.4; ctx.strokeStyle=C.outlineColor; ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(-r*0.32,-r*0.42,r*0.34,r*0.2,-0.5,0,7); ctx.fillStyle='rgba(255,255,255,.6)'; ctx.fill();
+  drawFishFace(C,r,b);
+}
+function drawBlobCreature(C,r,b){
+  ctx.shadowBlur=0;
+  ctx.fillStyle=C.bodyColor2;
+  for(let i=-1;i<=1;i++){ ctx.beginPath(); ctx.arc(i*r*0.5,r*0.78,r*0.28,0,7); ctx.fill(); }
+  const grd=ctx.createRadialGradient(-r*0.3,-r*0.4,r*0.2,0,0,r);
+  grd.addColorStop(0,'#fff'); grd.addColorStop(0.4,C.bodyColor); grd.addColorStop(1,C.bodyColor2);
+  ctx.beginPath(); ctx.arc(0,0,r,0,7); ctx.fillStyle=grd; ctx.fill();
+  ctx.lineWidth=1.4; ctx.strokeStyle=C.outlineColor; ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(-r*0.32,-r*0.42,r*0.34,r*0.2,-0.5,0,7); ctx.fillStyle='rgba(255,255,255,.6)'; ctx.fill();
+  drawFishFace(C,r,b);
+}
+
+// Wide, open-mouthed BOWLS the fish drops into. 9 colored zones; the value label
+// sits BELOW each bowl for readability. The bowl under the aim line is highlighted
+// (target feedback); bowls light up on a landing; gold center bowl = jackpot.
+function drawCatchers(){
+  const zoneW=CW/9, top=game.jarTop, jh=game.jarH;
+  ctx.textAlign='center';
+  for(let i=0;i<9;i++){
+    const cx=(i+0.5)*zoneW;
+    const col=CONFIG.JAR_COLORS[i];
+    const flash=jarFlashState[i];
+    const jackpot=(i===4);
+    const targeted=(i===game.targetZone && !game.ball.dropping);
+
+    let bob=0;
+    const sp=game.splashes.find(s=>Math.abs(s.x-cx)<zoneW/2);
+    if(sp) bob = Math.sin(sp.t*30)*Math.max(0,(0.3-sp.t))*10;
+    const rise=targeted?5:0;
+
+    const bowlW=zoneW*0.92, mhw=bowlW/2;
+    const mouthCY=top + jh*0.16 + bob - rise;
+    const bowlBot=top + jh*0.82 + bob - rise;
+    const rimRy=bowlW*0.15;
+    const bowlPath=()=>{ ctx.beginPath();
+      ctx.moveTo(cx-mhw, mouthCY);
+      ctx.quadraticCurveTo(cx-mhw, bowlBot, cx, bowlBot);
+      ctx.quadraticCurveTo(cx+mhw, bowlBot, cx+mhw, mouthCY);
+      ctx.closePath(); };
+
+    // ----- aim highlight: pulsing chevron above the targeted bowl -----
+    if(targeted){
+      ctx.save();
+      const ay=mouthCY-rimRy-13+Math.sin(game.lastTs/200)*2;
+      ctx.globalAlpha=0.7+Math.sin(game.lastTs/160)*0.3;
+      ctx.lineWidth=3; ctx.strokeStyle='#ffe27a'; ctx.lineCap='round'; ctx.lineJoin='round';
+      ctx.beginPath(); ctx.moveTo(cx-6,ay-5); ctx.lineTo(cx,ay+2); ctx.lineTo(cx+6,ay-5); ctx.stroke();
+      ctx.restore();
+    }
+
+    // ----- bowl body -----
+    ctx.save();
+    if(jackpot || flash>0 || targeted){
+      ctx.shadowColor = jackpot ? 'rgba(255,210,90,.95)' : (targeted?'rgba(255,235,150,.9)':col);
+      ctx.shadowBlur  = (jackpot?14:0) + flash*26 + (targeted?14:0);
+    }
+    bowlPath();
+    const bg=ctx.createLinearGradient(0,mouthCY,0,bowlBot);
+    bg.addColorStop(0, shade(col,48)); bg.addColorStop(0.5, col); bg.addColorStop(1, shade(col,-36));
+    ctx.fillStyle=bg; ctx.fill();
+    ctx.shadowBlur=0;
+    ctx.lineWidth=1.6; ctx.strokeStyle= targeted?'#fff3c0':'rgba(255,255,255,.32)'; ctx.stroke();
+
+    // gloss (clipped to bowl)
+    ctx.save(); bowlPath(); ctx.clip();
+    ctx.fillStyle='rgba(255,255,255,.26)';
+    roundRect(cx-mhw+bowlW*0.16, mouthCY+rimRy*0.6, bowlW*0.12, (bowlBot-mouthCY)*0.5, 4); ctx.fill();
+    ctx.restore();
+
+    // ----- wide open mouth: lip ring + dark interior -----
+    ctx.beginPath(); ctx.ellipse(cx, mouthCY, mhw, rimRy, 0, 0, 7);
+    ctx.fillStyle= jackpot ? '#ffe27a' : shade(col,40); ctx.fill();
+    ctx.lineWidth=1.6; ctx.strokeStyle= targeted?'#fff':'rgba(255,255,255,.5)'; ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(cx, mouthCY+rimRy*0.14, mhw*0.8, rimRy*0.72, 0, 0, 7);
+    ctx.fillStyle= shade(col,-54); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(cx-mhw*0.3, mouthCY-rimRy*0.05, mhw*0.24, rimRy*0.32, 0,0,7);
+    ctx.fillStyle='rgba(255,255,255,.22)'; ctx.fill();
+    ctx.restore();
+
+    // ----- jackpot $ marker + sparkles -----
+    if(jackpot){
+      ctx.save();
+      ctx.fillStyle='#6b3b00'; ctx.font='800 12px Poppins'; ctx.textBaseline='middle';
+      ctx.fillText('$', cx, mouthCY+rimRy*0.1);
+      ctx.textBaseline='alphabetic'; ctx.fillStyle='#fff';
+      for(let s=0;s<3;s++){ const a=game.lastTs/600+s*2.1;
+        const sxp=cx+Math.cos(a)*mhw*0.95, syp=mouthCY-rimRy + Math.sin(a*1.3)*6;
+        ctx.globalAlpha=0.4+Math.abs(Math.sin(a*2))*0.6; drawSparkle(sxp,syp,2+Math.abs(Math.sin(a*2))*2); }
+      ctx.restore();
+    }
+
+    // ----- value badge ON the jar body (dark high-contrast plate) -----
+    ctx.save();
+    const label=fmtShort(M(CONFIG.JAR_POINTS[i]));
+    let vfont=13; ctx.font='800 '+vfont+'px Poppins';
+    while(ctx.measureText(label).width > zoneW*0.80 && vfont>9){ vfont--; ctx.font='800 '+vfont+'px Poppins'; }
+    const tw=ctx.measureText(label).width, padX=5, padY=3;
+    const bw=tw+padX*2, bh=vfont+padY*2;
+    const by=mouthCY + (bowlBot-mouthCY)*0.58 - bh/2;
+    roundRect(cx-bw/2, by, bw, bh, Math.min(8,bh/2));
+    ctx.fillStyle='rgba(6,18,32,.62)'; ctx.fill();
+    ctx.lineWidth=1; ctx.strokeStyle= jackpot?'rgba(255,225,140,.55)':'rgba(255,255,255,.14)'; ctx.stroke();
+    ctx.fillStyle= jackpot?'#ffe27a':'#ffffff';
+    ctx.textBaseline='middle';
+    ctx.fillText(label, cx, by+bh/2+0.5);
+    ctx.textBaseline='alphabetic';
+    ctx.restore();
+  }
+}
+function drawSparkle(x,y,s){
+  ctx.beginPath();
+  ctx.moveTo(x,y-s*2); ctx.lineTo(x+s*0.5,y-s*0.5); ctx.lineTo(x+s*2,y);
+  ctx.lineTo(x+s*0.5,y+s*0.5); ctx.lineTo(x,y+s*2); ctx.lineTo(x-s*0.5,y+s*0.5);
+  ctx.lineTo(x-s*2,y); ctx.lineTo(x-s*0.5,y-s*0.5); ctx.closePath(); ctx.fill();
+}
+
+function drawRipples(){
+  game.ripples.forEach(r=>{
+    ctx.save();
+    ctx.strokeStyle=`rgba(180,240,255,${r.a})`; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.arc(r.x,r.y,r.r,0,7); ctx.stroke();
+    ctx.restore();
+  });
+}
+function drawParticles(){
+  game.particles.forEach(p=>{
+    ctx.save(); ctx.globalAlpha=Math.max(0,p.life/p.maxLife);
+    ctx.fillStyle=p.col; ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,7); ctx.fill(); ctx.restore();
+  });
+}
+function burst(x,y,n,col){
+  for(let i=0;i<n;i++){
+    const a=Math.random()*7, sp=60+Math.random()*220;
+    game.particles.push({x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp-80,r:2+Math.random()*3,
+      col:Math.random()<0.5?col:'#ffffff',life:0.8+Math.random()*0.5,maxLife:1.3});
+  }
+}
+
+/* ---- canvas helpers ---- */
+function roundRect(x,y,w,h,r){ ctx.beginPath();
+  ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+function shade(hex,amt){
+  let c=hex.replace('#',''); let r=parseInt(c.substr(0,2),16),g=parseInt(c.substr(2,2),16),b=parseInt(c.substr(4,2),16);
+  r=Math.max(0,Math.min(255,r+amt)); g=Math.max(0,Math.min(255,g+amt)); b=Math.max(0,Math.min(255,b+amt));
+  return `rgb(${r},${g},${b})`;
+}
+
+/* ---- floating "+points" that flies up to the points counter ---- */
+function floatPoints(amount, canvasX, canvasY){
+  const board=document.getElementById('board');
+  const el=document.createElement('div');
+  el.className='float-num';
+  el.textContent='+'+fmt(amount);
+  el.style.left=(canvasX-20)+'px';
+  el.style.top=(canvasY-10)+'px';
+  board.appendChild(el);
+  // compute vector from spawn point to the Points pill, then animate toward it
+  const target=document.getElementById('hudPoints');
+  const br=board.getBoundingClientRect();
+  let dx=0, dy=-60;
+  if(target){ const tr=target.getBoundingClientRect();
+    dx=(tr.left+tr.width/2)-(br.left+canvasX);
+    dy=(tr.top+tr.height/2)-(br.top+canvasY); }
+  requestAnimationFrame(()=>{ requestAnimationFrame(()=>{
+    el.style.transform=`translate(${dx}px,${dy}px) scale(.6)`;
+    el.style.opacity='0';
+  }); });
+  setTimeout(()=>el.remove(),850);
+}
+
+/* =========================================================
+   ===== MISSIONS LOGIC =====
+   ========================================================= */
+function progressMission(id,amt){
+  const m=gameState.missions.find(x=>x.id===id); if(!m||m.done) return;
+  m.prog=Math.min(m.goal,m.prog+amt);
+  if(m.prog>=m.goal) m.done=true;
+}
+function completeMission(id){
+  const m=gameState.missions.find(x=>x.id===id); if(!m||m.done) return;
+  m.prog=m.goal; m.done=true;
+}
+
+/* =========================================================
+   ===== ACTIONS: coins, free drop, daily, spin =====
+   ========================================================= */
+function addCoins(n){ gameState.coins+=n; saveState(); syncHUD(); }
+function addPoints(n){ gameState.points+=n; saveState(); syncHUD(); }
+
+function freeDrop(){
+  showRewardedAd(()=>{
+    gameState.ballsLeft += 1;
+    gameState.coins += M(CONFIG.COST_PER_DROP); // cover the drop cost too
+    saveState(); syncHUD();
+    SFX.coin(); toast('🎁 +1 free ball!');
+    logAnalytics('free_drop',{});
+  });
+}
+
+function openMail(){
+  document.getElementById('mailBadge').style.display='none';
+  stubModal('📬 Inbox','• Welcome to Drop Rush!\n• You received a daily bonus.\n\n(Mail is a stub.)');
+}
+
+/* =========================================================
+   ===== MODAL / TOAST HELPERS =====
+   ========================================================= */
+function showModal(title, bodyHtml, actions){
+  const box=document.getElementById('modalBox');
+  box.innerHTML=`<h3>${title}</h3><div class="body">${bodyHtml}</div>
+    <div class="actions">${actions.map((a,i)=>`<button class="btn ${a.cls||''}" data-i="${i}">${a.label}</button>`).join('')}</div>`;
+  box.querySelectorAll('button').forEach((btn)=>{
+    btn.onclick=()=>actions[btn.dataset.i].fn();
+  });
+  document.getElementById('modalLayer').classList.add('show');
+}
+function stubModal(title, text){
+  showModal(title, text.replace(/\n/g,'<br>'), [{label:'Close',cls:'',fn:closeModal}]);
+}
+function closeModal(){ document.getElementById('modalLayer').classList.remove('show'); }
+document.getElementById('modalLayer').addEventListener('pointerdown',e=>{ if(e.target.id==='modalLayer') closeModal(); });
+
+let toastTimer=null;
+function toast(msg){
+  const t=document.getElementById('toast');
+  t.textContent=msg; t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>t.classList.remove('show'),1800);
+}
+
+/* =========================================================
+   ===== FEEL: sound (procedural WebAudio — no asset files) + haptics =====
+   All SFX are synthesized at runtime, so there are no audio files to ship.
+   Everything is gated on CONFIG.ENABLE_SOUND (toggle in HUD + Settings).
+   TODO[BACKEND]: to add real music, load an <audio> element or decode an
+   .mp3/.ogg the user supplies and route it through _masterGain below.
+   ========================================================= */
+let _audioCtx=null, _masterGain=null;
+function audioCtx(){
+  if(!_audioCtx){
+    try{ _audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+         _masterGain=_audioCtx.createGain(); _masterGain.gain.value=0.9; _masterGain.connect(_audioCtx.destination);
+    }catch(e){ return null; }
+  }
+  if(_audioCtx.state==='suspended') _audioCtx.resume();   // unlock after a user gesture
+  return _audioCtx;
+}
+// single oscillator blip (optionally pitch-sliding)
+function tone(freq,dur,opt){
+  opt=opt||{};
+  if(!CONFIG.ENABLE_SOUND) return;
+  const ac=audioCtx(); if(!ac) return;
+  const t0=ac.currentTime+(opt.when||0);
+  const o=ac.createOscillator(), g=ac.createGain();
+  o.type=opt.type||'sine';
+  o.frequency.setValueAtTime(freq,t0);
+  if(opt.slideTo) o.frequency.exponentialRampToValueAtTime(Math.max(1,opt.slideTo), t0+dur);
+  const vol=opt.vol!=null?opt.vol:0.16;
+  g.gain.setValueAtTime(0.0001,t0);
+  g.gain.exponentialRampToValueAtTime(vol, t0+(opt.attack||0.006));
+  g.gain.exponentialRampToValueAtTime(0.0001, t0+dur);
+  o.connect(g); g.connect(_masterGain);
+  o.start(t0); o.stop(t0+dur+0.03);
+}
+// filtered noise burst (splash / whoosh)
+function noiseBurst(dur,opt){
+  opt=opt||{};
+  if(!CONFIG.ENABLE_SOUND) return;
+  const ac=audioCtx(); if(!ac) return;
+  const t0=ac.currentTime+(opt.when||0);
+  const n=Math.max(1,Math.floor(ac.sampleRate*dur));
+  const buf=ac.createBuffer(1,n,ac.sampleRate), d=buf.getChannelData(0);
+  for(let i=0;i<n;i++) d[i]=(Math.random()*2-1)*(1-i/n);
+  const src=ac.createBufferSource(); src.buffer=buf;
+  const bp=ac.createBiquadFilter(); bp.type='bandpass';
+  bp.frequency.value=opt.freq||1500; bp.Q.value=opt.q||0.8;
+  const g=ac.createGain(); const vol=opt.vol!=null?opt.vol:0.12;
+  g.gain.setValueAtTime(vol,t0); g.gain.exponentialRampToValueAtTime(0.0001,t0+dur);
+  src.connect(bp); bp.connect(g); g.connect(_masterGain);
+  src.start(t0); src.stop(t0+dur+0.03);
+}
+// named sound effects
+const SFX={
+  drop(){ noiseBurst(0.22,{vol:0.10,freq:900,q:0.5}); tone(540,0.20,{type:'sine',vol:0.10,slideTo:200}); },
+  land(zone){ const closeness=4-Math.abs(4-(zone==null?4:zone)); const base=300+closeness*70;
+    tone(base,0.12,{type:'triangle',vol:0.16,slideTo:base*1.6}); noiseBurst(0.16,{vol:0.08,freq:2600,q:0.6}); },
+  combo(mult){ const root=300*Math.pow(1.07,mult); [0,4,7].forEach((s,i)=>tone(root*Math.pow(2,s/12),0.11,{type:'square',vol:0.07,when:i*0.045})); },
+  jackpot(){ [523,659,784,1047,1319].forEach((f,i)=>tone(f,0.24,{type:'sawtooth',vol:0.11,when:i*0.07})); noiseBurst(0.5,{vol:0.07,freq:5000,q:0.4,when:0.1}); },
+  coin(){ tone(880,0.07,{type:'square',vol:0.10}); tone(1320,0.09,{type:'square',vol:0.08,when:0.05}); },
+  reward(){ [659,784,988,1319].forEach((f,i)=>tone(f,0.18,{type:'triangle',vol:0.10,when:i*0.08})); },
+  spin(){ tone(280,0.6,{type:'sawtooth',vol:0.06,slideTo:920}); },
+  click(){ tone(440,0.05,{type:'square',vol:0.06,slideTo:640}); },
+  error(){ tone(220,0.2,{type:'sawtooth',vol:0.12,slideTo:110}); },
+  bonk(){ tone(170,0.06,{type:'sine',vol:0.05,slideTo:120}); },   // soft rail-edge tap
+};
+// pop the combo meter when it changes
+function comboPop(){
+  const el=document.getElementById('comboBox'); if(!el) return;
+  el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+}
+// retrigger the full-frame jackpot celebration overlay
+function jackpotCelebrate(){
+  const fx=document.getElementById('jackpotFx'); if(!fx) return;
+  fx.classList.remove('show'); void fx.offsetWidth; fx.classList.add('show');
+}
+function toggleSound(){
+  CONFIG.ENABLE_SOUND=!CONFIG.ENABLE_SOUND;
+  settingsToggles.Sound=CONFIG.ENABLE_SOUND;
+  const b=document.getElementById('muteBtn'); if(b) b.textContent=CONFIG.ENABLE_SOUND?'🔊':'🔇';
+  if(CONFIG.ENABLE_SOUND){ audioCtx(); SFX.click(); }
+}
+function haptic(p){ if(navigator.vibrate){ try{ navigator.vibrate(p); }catch(e){} } }
+
+/* =========================================================
+   ===== SUB-SCREEN RENDERERS =====
+   ========================================================= */
+function renderRewardShop(){
+  const cost=M(CONFIG.COST_PER_DROP);
+  let html=`<div class="card" style="margin-bottom:12px">
+      <div class="row between"><span>Your points</span><b class="glow-gold">⭐ ${fmt(gameState.points)}</b></div>
+      <p class="muted" style="margin:6px 0 0">Redeem points for real rewards. Monthly stock is limited.</p></div>
+    <div class="grid2">`;
+  CONFIG.REWARDS.forEach((r,i)=>{
+    const [name,,basePts,emo]=r;
+    const pts=M(basePts); const stock=gameState.rewardStock[i];
+    const afford=gameState.points>=pts && stock>0;
+    html+=`<div class="card reward-cell">
+      <div class="emo">${emo}</div>
+      <b style="font-size:13px">${name}</b>
+      <div class="muted">Stock: ${stock}/${r[1]}</div>
+      <div class="glow-gold" style="font-weight:700">⭐ ${fmt(pts)}</div>
+      <button class="btn sm ${afford?'':'ghost'}" ${afford?'':'disabled'} onclick="redeemReward(${i})">Redeem</button>
+    </div>`;
+  });
+  html+=`</div>`;
+  if(gameState.redemptions.length){
+    html+=`<h3 style="margin-top:16px">History</h3><div class="card">`;
+    gameState.redemptions.forEach(h=>{ html+=`<div class="history-row"><span>${h.name}</span><span>⭐ ${fmt(h.points)} · ${h.ts}</span></div>`; });
+    html+=`</div>`;
+  }
+  document.getElementById('rewardshopBody').innerHTML=html;
+}
+
+let lbScope='global', lbPeriod='weekly';
+function renderLeaderboard(){
+  const rewards=CONFIG.LEADERBOARD_REWARDS[lbPeriod];
+  const data=fetchLeaderboard(lbScope,lbPeriod);
+  let html=`<div class="tabs">
+      ${['daily','weekly','monthly'].map(p=>`<div class="tab ${p===lbPeriod?'on':''}" onclick="lbPeriod='${p}';renderLeaderboard()">${p[0].toUpperCase()+p.slice(1)}</div>`).join('')}
+    </div>
+    <div class="tabs">
+      ${['global','country'].map(s=>`<div class="tab ${s===lbScope?'on':''}" onclick="lbScope='${s}';renderLeaderboard()">${s==='global'?'🌍 Global':'🏳️ Country'}</div>`).join('')}
+    </div>
+    <div class="card" style="margin-bottom:10px"><b>Rank rewards (${lbPeriod})</b>
+      <div class="muted">Top 3 earn bonus points — driven by CONFIG</div>
+      <div class="row" style="gap:14px;margin-top:4px">
+        <span>🥇 ⭐${fmt(M(rewards[1]))}</span><span>🥈 ⭐${fmt(M(rewards[2]))}</span><span>🥉 ⭐${fmt(M(rewards[3]))}</span>
+      </div></div>`;
+  data.forEach(r=>{
+    html+=`<div class="lb-row ${r.me?'me':''}">
+      <span class="rk">${r.rank<=3?['🥇','🥈','🥉'][r.rank-1]:r.rank}</span>
+      <span class="nm">${r.name}${r.me?' (You)':''}</span>
+      <span class="sc">${fmt(r.score)}</span></div>`;
+  });
+  document.getElementById('leaderboardBody').innerHTML=html;
+}
+
+function renderDaily(){
+  const d=gameState.daily;
+  let html=`<p class="muted">Claim a coin reward every day. Resets after 7 days.</p>
+    <div class="grid2" style="grid-template-columns:repeat(2,1fr)">`;
+  CONFIG.DAILY_LOGIN.forEach((c,i)=>{
+    const day=i+1;
+    const claimed=d.claimedDays.includes(day);
+    const today=day===(d.cycleDay+1);
+    html+=`<div class="card" style="text-align:center;${today?'border-color:var(--gold-1);box-shadow:0 0 14px rgba(255,210,90,.4)':''};${claimed?'opacity:.6':''}">
+      <div style="font-weight:700">Day ${day} ${today?'<span class="muted">(TODAY)</span>':''}</div>
+      <div class="emo" style="font-size:26px">🪙</div>
+      <div class="glow-gold" style="font-weight:800">${fmt(M(c))}</div>
+      ${claimed?'<div class="muted">✓ Claimed</div>':''}
+    </div>`;
+  });
+  html+=`</div>`;
+  const canClaim=!gameState.dailyClaimedToday;
+  html+=`<button class="btn" style="width:100%;margin-top:14px" ${canClaim?'':'disabled'} onclick="claimDaily()">${canClaim?'Claim Today&rsquo;s Reward':'Come back tomorrow'}</button>
+    <p class="muted" style="text-align:center;margin-top:8px">Next reset in 14h 22m</p>`;
+  document.getElementById('dailyBody').innerHTML=html;
+}
+function claimDaily(){
+  if(gameState.dailyClaimedToday) return;
+  const d=gameState.daily;
+  const day=d.cycleDay+1;
+  const reward=M(CONFIG.DAILY_LOGIN[d.cycleDay]);
+  d.claimedDays.push(day);
+  gameState.dailyClaimedToday=true;
+  d.cycleDay=(d.cycleDay+1)%7;
+  if(d.cycleDay===0) d.claimedDays=[]; // new cycle
+  addCoins(reward);
+  // TODO[BACKEND]: validate claim server-side against last-claim timestamp (anti-abuse).
+  SFX.reward(); toast(`+${fmt(reward)} coins claimed!`);
+  renderDaily(); renderRightDaily();
+}
+
+function renderMissions(){
+  let html=`<p class="muted">Complete missions for coins & points.</p>`;
+  gameState.missions.forEach(m=>{
+    const pct=Math.round(m.prog/m.goal*100);
+    const rwd = m.reward.coins ? `🪙 ${fmt(m.reward.coins)}` : `⭐ ${fmt(m.reward.points)}`;
+    html+=`<div class="card mission">
+      <div class="row between"><b>${m.title}</b><span class="muted">${m.prog}/${m.goal}</span></div>
+      <div class="progress"><i style="width:${pct}%"></i></div>
+      <div class="row between"><span class="glow-gold">${rwd}</span>
+        <button class="btn sm ${m.done&&!m.claimed?'':'ghost'}" ${m.done&&!m.claimed?'':'disabled'} onclick="claimMission('${m.id}')">${m.claimed?'Claimed':'Claim'}</button>
+      </div></div>`;
+  });
+  document.getElementById('missionsBody').innerHTML=html;
+}
+function claimMission(id){
+  const m=gameState.missions.find(x=>x.id===id);
+  if(!m||!m.done||m.claimed) return;
+  if(m.reward.coins) addCoins(m.reward.coins);
+  if(m.reward.points) addPoints(m.reward.points);
+  m.claimed=true; saveState();
+  SFX.reward(); toast('Mission reward claimed!');
+  renderMissions();
+}
+
+/* spin wheel */
+const WHEEL_SEGS=[ M(50),M(100),M(20),M(200),M(30),M(500),M(10),M(150) ];
+let wheelAngle=0;
+function renderSpin(){
+  const segCount=WHEEL_SEGS.length, seg=360/segCount;
+  const colors=['#a855f7','#3b82f6','#22d3ee','#22c55e','#ffd95e','#f97316','#ef4444','#ec4899'];
+  let grad=[]; for(let i=0;i<segCount;i++){ grad.push(`${colors[i]} ${i*seg}deg ${(i+1)*seg}deg`); }
+  const can = !gameState.spinUsedToday;
+  document.getElementById('spinBody').innerHTML=`
+    <p class="muted" style="text-align:center">Spin once per day for free coins!</p>
+    <div id="wheelWrap">
+      <div id="wheelPin">▼</div>
+      <div id="wheel" style="background:conic-gradient(${grad.join(',')});transform:rotate(${wheelAngle}deg)"></div>
+    </div>
+    <button class="btn" style="width:100%" id="spinBtn" ${can?'':'disabled'} onclick="doSpin()">${can?'SPIN!':'Already spun today'}</button>
+    <p class="muted" style="text-align:center;margin-top:8px">Segments: ${WHEEL_SEGS.map(v=>fmt(v)).join(' · ')}</p>`;
+}
+function doSpin(){
+  if(gameState.spinUsedToday) return;
+  SFX.spin();
+  // pseudo-random without Date.now/Math.random restriction concerns: use performance.now
+  const segCount=WHEEL_SEGS.length, seg=360/segCount;
+  const idx=Math.floor((performance.now()*7)%segCount);
+  const spins=5;
+  wheelAngle += spins*360 + (360 - (idx*seg + seg/2));
+  const wheel=document.getElementById('wheel');
+  wheel.style.transform=`rotate(${wheelAngle}deg)`;
+  document.getElementById('spinBtn').disabled=true;
+  gameState.spinUsedToday=true;
+  setTimeout(()=>{
+    const reward=WHEEL_SEGS[idx];
+    addCoins(reward);
+    // TODO[BACKEND]: server decides spin result + enforces once-per-day.
+    SFX.reward(); toast(`🎉 You won ${fmt(reward)} coins!`);
+    renderSpin();
+  },4100);
+}
+
+function renderProfile(){
+  const s=gameState;
+  let html=`<div class="card" style="text-align:center">
+      <div class="avatar" style="width:64px;height:64px;font-size:26px;margin:0 auto 8px">${s.user.avatar}</div>
+      <h3 style="margin:0">${s.user.name}</h3>
+      <div class="muted">${s.user.country} · ${s.user.provider}</div>
+    </div>
+    <div class="grid2" style="margin-top:12px">
+      <div class="card" style="text-align:center"><div class="muted">Coins</div><b class="big">🪙 ${fmt(s.coins)}</b></div>
+      <div class="card" style="text-align:center"><div class="muted">Points</div><b class="glow-gold">⭐ ${fmt(s.points)}</b></div>
+      <div class="card" style="text-align:center"><div class="muted">Games</div><b>${fmt(s.stats.gamesPlayed)}</b></div>
+      <div class="card" style="text-align:center"><div class="muted">Wins</div><b>${fmt(s.stats.wins)}</b></div>
+    </div>
+    <h3 style="margin-top:16px">Redemption History</h3><div class="card">`;
+  if(s.redemptions.length) s.redemptions.forEach(h=>{ html+=`<div class="history-row"><span>${h.name}</span><span>⭐ ${fmt(h.points)} · ${h.ts}</span></div>`; });
+  else html+=`<p class="muted" style="margin:0">No redemptions yet.</p>`;
+  html+=`</div>`;
+  document.getElementById('profileBody').innerHTML=html;
+}
+
+const settingsToggles={ Notifications:true, Sound:CONFIG.ENABLE_SOUND };
+function renderSettings(){
+  let html=`<div class="card">`;
+  Object.keys(settingsToggles).forEach(k=>{
+    html+=`<div class="set-row"><span>${k}</span>
+      <div class="toggle ${settingsToggles[k]?'on':''}" onclick="toggleSetting('${k}')"><i></i></div></div>`;
+  });
+  html+=`<div class="set-row"><span>Language</span><span class="muted">English ›</span></div>
+    <div class="set-row"><span>Support</span><span class="muted">›</span></div>
+    <div class="set-row"><span>Privacy Policy</span><span class="muted">›</span></div>
+    <div class="set-row" style="border:none"><span>Terms of Service</span><span class="muted">›</span></div>
+    </div>
+    <p class="muted" style="text-align:center;margin-top:12px">Drop Rush prototype v1 · settings are stubs</p>`;
+  document.getElementById('settingsBody').innerHTML=html;
+}
+function toggleSetting(k){
+  settingsToggles[k]=!settingsToggles[k];
+  if(k==='Sound'){
+    CONFIG.ENABLE_SOUND=settingsToggles[k];
+    const b=document.getElementById('muteBtn'); if(b) b.textContent=CONFIG.ENABLE_SOUND?'🔊':'🔇';  // keep HUD mute icon in sync
+    if(CONFIG.ENABLE_SOUND){ audioCtx(); SFX.click(); }
+  }
+  renderSettings();
+}
+
+function renderShop(){
+  let html=`<p class="muted">Buy coins to keep dropping. Payments handled by developer (coming soon).</p><div class="grid2">`;
+  CONFIG.COIN_PACKS.forEach((p,i)=>{
+    const [name,amt]=p;
+    html+=`<div class="card reward-cell">
+      <div class="emo">🪙</div><b>${name}</b>
+      <div class="glow-gold" style="font-weight:800">${fmt(M(amt))}</div>
+      <button class="btn sm" onclick="buyCoinPack(${i})">Buy</button></div>`;
+  });
+  html+=`</div><p class="muted" style="text-align:center;margin-top:14px">// TODO[BACKEND]: StoreKit / Play Billing / Stripe</p>`;
+  document.getElementById('shopBody').innerHTML=html;
+}
+
+/* =========================================================
+   ===== BOOT =====
+   ========================================================= */
+// Build CSS-animated rising bubbles into a background layer (splash + login décor).
+function makeBubbles(elId, n){
+  const el=document.getElementById(elId); if(!el || el.childElementCount) return;
+  let html='';
+  for(let i=0;i<n;i++){
+    const size=6+Math.floor(Math.random()*22);
+    const left=Math.floor(Math.random()*100);
+    const dur=(5+Math.random()*7).toFixed(1);
+    const delay=(Math.random()*7).toFixed(1);
+    html+=`<i style="width:${size}px;height:${size}px;left:${left}%;`+
+          `animation-duration:${dur}s;animation-delay:-${delay}s"></i>`;
+  }
+  el.innerHTML=html;
+}
+
+function boot(){
+  gameState = defaultState();   // pre-load so splash/HUD have data
+  makeBubbles('splashBubbles', 16);
+  makeBubbles('loginBubbles', 20);
+  makeBubbles('globalBubbles', 26);   // full-frame ambient bubbles behind all screens
+  // browsers block audio until a user gesture — unlock the context on first tap
+  window.addEventListener('pointerdown', ()=>audioCtx(), { once:true });
+  // splash → login. Advance when the loading bar animation ends, with a
+  // hard fallback timer so we NEVER get stuck on the splash screen.
+  let advanced = false;
+  const goLogin = ()=>{ if(advanced) return; advanced = true; openScreen('login'); };
+  const bar = document.querySelector('#splash .loadbar > i');
+  if(bar) bar.addEventListener('animationend', goLogin, { once:true });
+  setTimeout(goLogin, 1900);    // fallback (also covers browsers that skip the animation)
+}
+// run after DOM + script are fully parsed
+if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+else boot();
+</script>
+</body>
+</html>
